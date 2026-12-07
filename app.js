@@ -15,7 +15,9 @@ const desplegados = new Set();
 let calc = { id: "", nombre: "", pack: "", uds: "", venta: "" };
 
 const $ = (s) => document.querySelector(s);
-const bajos = () => S.insumos.filter((i) => i.stock <= i.minimo);
+const enUso = (id, salvo) => S.productos.some((p) => p.id !== salvo && p.receta?.some((r) => r.insumoId === id));
+// Los artículos retirados de la carta no avisan.
+const bajos = () => S.insumos.filter((i) => i.stock <= i.minimo && !(i.retirado && !enUso(i.id)));
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const eur = (c) => (c / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
 const num = (v) => Number(String(v).trim().replace(",", "."));
@@ -284,11 +286,13 @@ function pagarFiado(f) {
   });
 }
 function editarInsumo(i) {
-  formulario(i ? "Editar artículo" : "Nuevo artículo", campo("nombre", "Nombre (ej. Barril, Lata cola, Pan)", i?.nombre) + campo("unidad", "Unidad (ud, ml, g)", i?.unidad || "ud") + (i ? "" : campo("stock", "Cantidad actual", "0", decimal)) + campo("coste", "Coste por unidad (€). En ml o g puede ser 0,004", i ? +(i.coste / 100).toFixed(5) : "", decimal) + campo("minimo", "Avisar cuando queden", i?.minimo ?? "0", decimal), (v) => {
+  formulario(i ? "Editar artículo" : "Nuevo artículo", campo("nombre", "Nombre (ej. Barril, Lata cola, Pan)", i?.nombre) + campo("unidad", "Unidad (ud, ml, g)", i?.unidad || "ud") + (i ? "" : campo("stock", "Cantidad actual", "0", decimal)) + campo("coste", "Coste por unidad (€). En ml o g puede ser 0,004", i ? +(i.coste / 100).toFixed(5) : "", decimal) + campo("minimo", "Avisar cuando queden", i?.minimo ?? "0", decimal) + (i && !enUso(i.id) ? '<button type="button" id="quitar" class="d">Borrar artículo</button>' : ""), (v) => {
     const datos = { nombre: v.nombre.trim(), unidad: v.unidad.trim(), coste: num(v.coste) * 100, minimo: num(v.minimo) };
     if (!i) datos.stock = num(v.stock);
     guardar(setDoc(i ? doc(db, "insumos", i.id) : nuevo("insumos"), datos, { merge: true }));
   });
+  const quitar = $("#quitar");
+  if (quitar) quitar.onclick = () => { if (confirm(`¿Borrar ${i.nombre} del almacén?`)) { guardar(deleteDoc(doc(db, "insumos", i.id))); $("#dlg").close(); } };
 }
 function compra(i) {
   formulario(`Compra: ${i.nombre}`, campo("cant", `Cantidad comprada (${esc(i.unidad)})`, "", decimal) + campo("pagado", "Total pagado (€)", "", decimal), (v) => {
@@ -307,7 +311,20 @@ function editarProducto(p) {
     guardar(setDoc(p ? doc(db, "productos", p.id) : nuevo("productos"), { nombre: v.nombre.trim(), categoria: v.categoria.trim(), precio: cent(v.precio), receta }));
   });
   $("#ing").onclick = () => $("#receta").insertAdjacentHTML("beforeend", filaReceta());
-  if (p) $("#borrar").onclick = () => { if (confirm("¿Borrar producto?")) { guardar(deleteDoc(doc(db, "productos", p.id))); $("#dlg").close(); } };
+  if (p) $("#borrar").onclick = () => borrarProducto(p);
+}
+
+// Al borrar un producto se retiran los artículos que ya no usa ningún otro.
+function borrarProducto(p) {
+  if (!confirm(`¿Borrar ${p.nombre} de la carta?`)) return;
+  const b = writeBatch(db);
+  b.delete(doc(db, "productos", p.id));
+  S.insumos.filter((i) => p.receta?.some((r) => r.insumoId === i.id) && !enUso(i.id, p.id)).forEach((i) => {
+    const ref = doc(db, "insumos", i.id);
+    if (i.stock <= 0 || confirm(`Quedan ${+i.stock.toFixed(2)} ${i.unidad} de ${i.nombre} en el almacén.\n\nAceptar: borrarlo también.\nCancelar: conservarlo sin avisos.`)) b.delete(ref);
+    else b.update(ref, { retirado: true });
+  });
+  $("#dlg").close(); guardar(b.commit());
 }
 
 /* ---------- Zona privada y puesta a cero ---------- */
