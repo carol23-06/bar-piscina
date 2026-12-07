@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0369a1">
+<title>Bar Piscina</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><h1>Bar Piscina</h1><span id="net"></span><button id="salir" hidden>Salir</button></header>
+<main id="main"><p>Cargando…</p></main>
+<nav id="nav" hidden>
+  <button data-v="mesas">Mesas</button>
+  <button data-v="pendientes">Pendientes <b id="npend"></b></button>
+  <button data-v="fiados">Fiados</button>
+  <button data-v="stock">Stock</button>
+  <button data-v="productos">Productos</button>
+  <button data-v="caja">Caja</button>
+</nav>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

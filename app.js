@@ -1,0 +1,251 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, deleteDoc, increment } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+
+// El dinero se guarda en céntimos para evitar errores de redondeo.
+const S = { insumos: [], productos: [], cuentas: [], pendientes: [], pedidos: [], fiados: [], movimientos: [], mesas: 8 };
+let vista = "mesas", cuentaId = null, dia = hoy(), unsubs = [], unsubCaja = null, borrador = {};
+
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const eur = (c) => (c / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
+const num = (v) => Number(String(v).trim().replace(",", "."));
+const cent = (v) => Math.round(num(v) * 100);
+const mins = (t) => Math.max(0, Math.floor((Date.now() - t) / 60000));
+function hoy() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
+const nuevo = (col) => doc(collection(db, col));
+const costeProd = (p) => Math.round((p.receta || []).reduce((s, r) => s + r.cant * (S.insumos.find((i) => i.id === r.insumoId)?.coste || 0), 0));
+
+function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = "none"), 4000); }
+// No se espera a la confirmación del servidor: sin cobertura la escritura queda en cola.
+function guardar(promesa) { promesa.catch((e) => { console.error(e); toast("No se ha guardado. Revisa la cuenta e inténtalo otra vez."); }); }
+
+function formulario(titulo, html, onOk) {
+  const d = $("#dlg");
+  d.innerHTML = `<form><h2>${esc(titulo)}</h2>${html}<p class="row"><button type="button" id="no">Cancelar</button><button class="p">Aceptar</button></p></form>`;
+  d.querySelector("#no").onclick = () => d.close();
+  d.querySelector("form").onsubmit = (e) => {
+    e.preventDefault();
+    if (onOk(Object.fromEntries(new FormData(e.target)), e.target) !== false) d.close();
+  };
+  d.showModal();
+}
+const campo = (n, l, v = "", extra = "") => `<label>${l}<input name="${n}" value="${esc(v)}" ${extra} required></label>`;
+const decimal = 'inputmode="decimal" pattern="\\s*[0-9]+([.,][0-9]+)?\\s*"';
+
+/* ---------- Sesión y datos en vivo ---------- */
+onAuthStateChanged(auth, (user) => {
+  unsubs.forEach((u) => u()); unsubs = [];
+  unsubCaja?.(); unsubCaja = null;
+  $("#nav").hidden = $("#salir").hidden = !user;
+  if (!user) return login();
+  const escuchar = (ref, fn) => unsubs.push(onSnapshot(ref, fn, () => toast("Sin permiso: revisa las reglas y tu correo.")));
+  const col = (k, ref) => escuchar(ref, (s) => { S[k] = s.docs.map((d) => ({ id: d.id, ...d.data() })); pintar(); });
+  col("insumos", collection(db, "insumos"));
+  col("productos", collection(db, "productos"));
+  col("cuentas", query(collection(db, "cuentas"), where("estado", "==", "abierta")));
+  col("pendientes", query(collection(db, "pedidos"), where("estado", "==", "pendiente")));
+  col("pedidos", query(collection(db, "pedidos"), where("abierta", "==", true)));
+  col("fiados", collection(db, "fiados"));
+  escuchar(doc(db, "config", "general"), (s) => { S.mesas = s.data()?.mesas ?? 8; pintar(); });
+  verDia(hoy());
+  pintar();
+});
+function verDia(f) {
+  dia = f; unsubCaja?.(); S.movimientos = [];
+  unsubCaja = onSnapshot(query(collection(db, "movimientos"), where("fecha", "==", f)), (s) => { S.movimientos = s.docs.map((d) => d.data()); pintar(); }, () => toast("No se puede leer la caja."));
+}
+function login() {
+  $("#dlg").close();
+  $("#main").innerHTML = `<form class="card" id="f"><h2>Entrar</h2>${campo("email", "Correo", "", 'type="email"')}${campo("clave", "Contraseña", "", 'type="password"')}<button class="p">Entrar</button></form>`;
+  $("#f").onsubmit = (e) => { e.preventDefault(); const f = e.target; signInWithEmailAndPassword(auth, f.email.value, f.clave.value).catch(() => toast("No se ha podido entrar. Revisa correo, contraseña y conexión.")); };
+}
+
+/* ---------- Vistas ---------- */
+function pintar() {
+  if (!auth.currentUser) return;
+  $("#npend").textContent = S.pendientes.length || "";
+  document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === vista));
+  const c = S.cuentas.find((x) => x.id === cuentaId);
+  $("#main").innerHTML = c ? vCuenta(c) : { mesas: vMesas, pendientes: vPendientes, fiados: vFiados, stock: vStock, productos: vProductos, caja: vCaja }[vista]();
+}
+function tarjetaCuenta(c) {
+  const esperando = S.pendientes.filter((p) => p.cuentaId === c.id);
+  const m = esperando.length ? mins(Math.min(...esperando.map((p) => p.creado))) : null;
+  const clase = m === null ? "ocupada" : m >= 10 ? "tarde" : "espera";
+  return `<button class="${clase}" data-a="abrir" data-id="${c.id}"><b>${esc(c.nombre)}</b><br>${eur(c.total)}<small>${m === null ? "Nada pendiente" : `Espera ${m} min`}</small></button>`;
+}
+function vMesas() {
+  let h = '<div class="grid">';
+  for (let n = 1; n <= S.mesas; n++) {
+    const cs = S.cuentas.filter((c) => c.mesa === n);
+    h += cs.length ? cs.map(tarjetaCuenta).join("") : `<button data-a="ocupar" data-n="${n}"><b>Mesa ${n}</b><small>Libre</small></button>`;
+  }
+  const otras = S.cuentas.filter((c) => !c.mesa || c.mesa > S.mesas);
+  return h + `</div><h2>Otras cuentas</h2><div class="grid">${otras.map(tarjetaCuenta).join("")}<button data-a="barra">+ Cuenta en barra</button></div><p><button data-a="mesas">Cambiar número de mesas</button></p>`;
+}
+const textoLineas = (p) => p.lineas.map((l) => `${l.cant} × ${esc(l.nombre)}`).join(", ");
+function vPendientes() {
+  const ps = [...S.pendientes].sort((a, b) => a.creado - b.creado);
+  return "<h2>Por servir (el más antiguo primero)</h2>" + (ps.map((p) => `<div class="card row"><span><b>${esc(p.etiqueta)}</b> · <span class="${mins(p.creado) >= 10 ? "bad" : ""}">${mins(p.creado)} min</span><small>${textoLineas(p)}</small></span><button class="p" data-a="servir" data-id="${p.id}">Servido</button></div>`).join("") || "<p>No hay nada pendiente.</p>");
+}
+function vCuenta(c) {
+  const ps = S.pedidos.filter((p) => p.cuentaId === c.id).sort((a, b) => a.creado - b.creado);
+  const cats = [...new Set(S.productos.map((p) => p.categoria))].sort();
+  return `<div class="row"><button data-a="volver">← Volver</button><b>${esc(c.nombre)} · ${eur(c.total)}</b><button class="p" data-a="${ps.length ? "cobrar" : "liberar"}">${ps.length ? "Cobrar" : "Liberar"}</button></div>
+  ${ps.map((p) => `<div class="card row"><span>${textoLineas(p)}<small>${p.estado === "pendiente" ? `Pendiente · ${mins(p.creado)} min` : "Servido"}</small></span><button class="d" data-a="anular" data-id="${p.id}">Anular</button></div>`).join("")}
+  <h2>Nuevo pedido</h2>${cats.map((k) => `<h2>${esc(k)}</h2>` + S.productos.filter((p) => p.categoria === k).map((p) => `<div class="card row"><span>${esc(p.nombre)}<small>${eur(p.precio)}</small></span><button data-a="menos">−</button><output data-p="${p.id}">${borrador[p.id] || 0}</output><button data-a="mas">+</button></div>`).join("")).join("") || "<p>Primero dad de alta productos.</p>"}
+  <button class="p" data-a="enviar">Apuntar pedido</button>`;
+}
+function vFiados() {
+  const fs = S.fiados.filter((f) => f.saldo > 0).sort((a, b) => b.saldo - a.saldo);
+  return `<h2>Pendiente de cobro: ${eur(fs.reduce((s, f) => s + f.saldo, 0))}</h2>` + fs.map((f) => `<div class="card row"><span>${esc(f.nombre)}<small>Debe ${eur(f.saldo)}</small></span><button data-a="pagar" data-id="${esc(f.id)}">Cobrar</button></div>`).join("");
+}
+function vStock() {
+  return `<div class="row"><h2>Almacén</h2><button class="p" data-a="insumo">+ Artículo</button></div>` + [...S.insumos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small class="${i.stock <= i.minimo ? "bad" : ""}">${+i.stock.toFixed(2)} ${esc(i.unidad)}${i.stock <= i.minimo ? " · reponer" : ""}</small></span><button data-a="compra" data-id="${i.id}">Compra</button><button data-a="insumo" data-id="${i.id}">Editar</button></div>`).join("");
+}
+function vProductos() {
+  return `<div class="row"><h2>Carta y márgenes</h2><button class="p" data-a="producto">+ Producto</button></div>` + [...S.productos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((p) => {
+    const c = costeProd(p), m = p.precio - c;
+    return `<div class="card row"><span>${esc(p.nombre)}<small>Precio ${eur(p.precio)} · coste ${eur(c)}</small><span class="${m > 0 ? "good" : "bad"}">Margen ${eur(m)} (${p.precio ? Math.round((m / p.precio) * 100) : 0} %)</span></span><button data-a="producto" data-id="${p.id}">Editar</button></div>`;
+  }).join("");
+}
+function vCaja() {
+  const ventas = S.movimientos.filter((m) => m.tipo === "venta"), cobros = S.movimientos.filter((m) => m.tipo === "cobroFiado");
+  const suma = (l, k = "total") => l.reduce((s, m) => s + m[k], 0);
+  const por = (met) => suma(S.movimientos.filter((m) => m.metodo === met));
+  const fila = (t, v) => `<div class="row"><span>${t}</span><b>${eur(v)}</b></div>`;
+  return `<label>Día<input type="date" id="dia" value="${dia}"></label>
+  <div class="card">${fila("Vendido", suma(ventas))}${fila("Coste de lo vendido", suma(ventas, "coste"))}${fila("Margen bruto", suma(ventas) - suma(ventas, "coste"))}</div>
+  <div class="card">${fila("Efectivo", por("efectivo"))}${fila("Tarjeta", por("tarjeta"))}${fila("Bizum", por("bizum"))}${fila("Dejado a deber", por("fiado"))}<small>Incluye ${eur(suma(cobros))} de fiados cobrados.</small></div>`;
+}
+
+/* ---------- Acciones ---------- */
+function abrirCuenta(nombre, mesa) {
+  const ref = nuevo("cuentas");
+  cuentaId = ref.id; borrador = {};
+  guardar(setDoc(ref, { nombre, mesa, estado: "abierta", total: 0, creada: Date.now() }));
+  pintar();
+}
+function enviarPedido(c) {
+  const lineas = Object.entries(borrador).filter(([, n]) => n > 0).map(([id, cant]) => {
+    const p = S.productos.find((x) => x.id === id);
+    return p && { productoId: id, nombre: p.nombre, cant, precio: p.precio, coste: costeProd(p), consumo: (p.receta || []).map((r) => ({ insumoId: r.insumoId, cant: r.cant * cant })) };
+  }).filter(Boolean);
+  if (!lineas.length) return toast("Añade algún producto");
+  const b = writeBatch(db);
+  b.set(nuevo("pedidos"), { cuentaId: c.id, etiqueta: c.nombre, lineas, estado: "pendiente", abierta: true, creado: Date.now() });
+  b.update(doc(db, "cuentas", c.id), { total: increment(lineas.reduce((s, l) => s + l.precio * l.cant, 0)) });
+  moverStock(b, lineas, -1);
+  borrador = {}; guardar(b.commit()); pintar(); toast("Pedido apuntado");
+}
+function moverStock(b, lineas, signo) {
+  const total = {};
+  lineas.forEach((l) => l.consumo.forEach((x) => (total[x.insumoId] = (total[x.insumoId] || 0) + x.cant)));
+  Object.entries(total).forEach(([id, n]) => { if (S.insumos.some((i) => i.id === id)) b.update(doc(db, "insumos", id), { stock: increment(signo * n) }); });
+}
+function anular(p) {
+  if (!confirm("¿Anular este pedido? El stock se devuelve.")) return;
+  const b = writeBatch(db);
+  b.delete(doc(db, "pedidos", p.id));
+  b.update(doc(db, "cuentas", p.cuentaId), { total: increment(-p.lineas.reduce((s, l) => s + l.precio * l.cant, 0)) });
+  moverStock(b, p.lineas, 1);
+  guardar(b.commit());
+}
+function cobrar(c) {
+  formulario(`Cobrar ${eur(c.total)}`, `<label>Forma de pago<select name="metodo"><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="bizum">Bizum</option><option value="fiado">Fiado (queda a deber)</option></select></label><label>Nombre (solo si es fiado)<input name="cliente" list="nombres"></label><datalist id="nombres">${S.fiados.map((f) => `<option value="${esc(f.nombre)}">`).join("")}</datalist>`, ({ metodo, cliente }) => {
+    const nombre = cliente.trim();
+    if (metodo === "fiado" && !nombre) { toast("Escribe el nombre de quien debe"); return false; }
+    // Se relee la cuenta por si ha cambiado con el diálogo abierto.
+    const actual = S.cuentas.find((x) => x.id === c.id);
+    if (!actual || actual.total !== c.total) { toast("La cuenta ha cambiado. Revísala."); return; }
+    const ps = S.pedidos.filter((p) => p.cuentaId === c.id);
+    const b = writeBatch(db);
+    // El id del cobro es el de la cuenta: las reglas impiden cobrarla dos veces.
+    b.set(doc(db, "movimientos", c.id), { tipo: "venta", fecha: hoy(), creado: Date.now(), total: c.total, metodo, cliente: nombre, cuenta: c.nombre, coste: ps.reduce((s, p) => s + p.lineas.reduce((t, l) => t + l.coste * l.cant, 0), 0), lineas: ps.flatMap((p) => p.lineas.map((l) => ({ nombre: l.nombre, cant: l.cant, precio: l.precio }))) });
+    b.update(doc(db, "cuentas", c.id), { estado: "cerrada" });
+    ps.forEach((p) => b.update(doc(db, "pedidos", p.id), { abierta: false }));
+    if (metodo === "fiado") b.set(doc(db, "fiados", nombre.toLowerCase().replace(/[\/.\s]+/g, "-")), { nombre, saldo: increment(c.total) }, { merge: true });
+    cuentaId = null; guardar(b.commit()); pintar();
+  });
+}
+function pagarFiado(f) {
+  formulario(`Cobrar a ${f.nombre}`, campo("importe", "Importe (€)", (f.saldo / 100).toFixed(2), decimal) + `<label>Forma de pago<select name="metodo"><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="bizum">Bizum</option></select></label>`, ({ importe, metodo }) => {
+    const v = cent(importe);
+    if (!(v > 0 && v <= f.saldo)) { toast("Importe no válido"); return false; }
+    const b = writeBatch(db);
+    b.update(doc(db, "fiados", f.id), { saldo: increment(-v) });
+    b.set(nuevo("movimientos"), { tipo: "cobroFiado", fecha: hoy(), creado: Date.now(), total: v, metodo, cliente: f.nombre, coste: 0 });
+    guardar(b.commit());
+  });
+}
+function editarInsumo(i) {
+  formulario(i ? "Editar artículo" : "Nuevo artículo", campo("nombre", "Nombre (ej. Barril, Lata cola, Pan)", i?.nombre) + campo("unidad", "Unidad (ud, ml, g)", i?.unidad || "ud") + (i ? "" : campo("stock", "Cantidad actual", "0", decimal)) + campo("coste", "Coste por unidad (€). En ml o g puede ser 0,004", i ? +(i.coste / 100).toFixed(5) : "", decimal) + campo("minimo", "Avisar cuando queden", i?.minimo ?? "0", decimal), (v) => {
+    const datos = { nombre: v.nombre.trim(), unidad: v.unidad.trim(), coste: num(v.coste) * 100, minimo: num(v.minimo) };
+    if (!i) datos.stock = num(v.stock);
+    guardar(setDoc(i ? doc(db, "insumos", i.id) : nuevo("insumos"), datos, { merge: true }));
+  });
+}
+function compra(i) {
+  formulario(`Compra: ${i.nombre}`, campo("cant", `Cantidad comprada (${esc(i.unidad)})`, "", decimal) + campo("pagado", "Total pagado (€)", "", decimal), (v) => {
+    const cant = num(v.cant), pagado = num(v.pagado) * 100;
+    if (!(cant > 0)) { toast("Cantidad no válida"); return false; }
+    const antes = Math.max(0, i.stock);
+    // Coste medio ponderado entre lo que quedaba y lo nuevo.
+    guardar(setDoc(doc(db, "insumos", i.id), { stock: increment(cant), coste: (antes * i.coste + pagado) / (antes + cant) }, { merge: true }));
+  });
+}
+function editarProducto(p) {
+  if (!S.insumos.length) return toast("Primero añade artículos en Stock");
+  const filaReceta = (r = {}) => `<div class="row receta"><span><select><option value="">— artículo —</option>${S.insumos.map((i) => `<option value="${i.id}" ${i.id === r.insumoId ? "selected" : ""}>${esc(i.nombre)} (${esc(i.unidad)})</option>`).join("")}</select></span><input placeholder="Cantidad" value="${r.cant ?? ""}" ${decimal} style="width:110px"></div>`;
+  formulario(p ? "Editar producto" : "Nuevo producto", campo("nombre", "Nombre", p?.nombre) + campo("categoria", "Categoría (Bebidas, Comida…)", p?.categoria) + campo("precio", "Precio de venta (€)", p ? (p.precio / 100).toFixed(2) : "", decimal) + `<label>Qué gasta del almacén cada unidad vendida</label><div id="receta">${(p?.receta?.length ? p.receta : [{}]).map(filaReceta).join("")}</div><button type="button" id="ing">+ Ingrediente</button> ` + (p ? '<button type="button" id="borrar" class="d">Borrar producto</button>' : ""), (v, form) => {
+    const receta = [...form.querySelectorAll(".receta")].map((f) => ({ insumoId: f.querySelector("select").value, cant: num(f.querySelector("input").value) })).filter((r) => r.insumoId && r.cant > 0);
+    guardar(setDoc(p ? doc(db, "productos", p.id) : nuevo("productos"), { nombre: v.nombre.trim(), categoria: v.categoria.trim(), precio: cent(v.precio), receta }));
+  });
+  $("#ing").onclick = () => $("#receta").insertAdjacentHTML("beforeend", filaReceta());
+  if (p) $("#borrar").onclick = () => { if (confirm("¿Borrar producto?")) { guardar(deleteDoc(doc(db, "productos", p.id))); $("#dlg").close(); } };
+}
+
+/* ---------- Eventos ---------- */
+$("#salir").onclick = () => signOut(auth);
+$("#nav").onclick = (e) => { const b = e.target.closest("button"); if (b) { vista = b.dataset.v; cuentaId = null; if (vista === "caja") verDia(hoy()); pintar(); } };
+$("#main").onchange = (e) => { if (e.target.id === "dia" && e.target.value) verDia(e.target.value); };
+$("#main").onclick = (e) => {
+  const b = e.target.closest("[data-a]");
+  if (!b) return;
+  const { a, id, n } = b.dataset;
+  const c = S.cuentas.find((x) => x.id === cuentaId);
+  const por = (l) => l.find((x) => x.id === id);
+  const acciones = {
+    abrir: () => { cuentaId = id; borrador = {}; pintar(); },
+    ocupar: () => abrirCuenta(`Mesa ${n}`, Number(n)),
+    barra: () => formulario("Cuenta en barra", campo("nombre", "Nombre"), (v) => abrirCuenta(v.nombre.trim(), null)),
+    mesas: () => formulario("Mesas", campo("n", "Número de mesas", S.mesas, 'type="number" min="1" max="60"'), (v) => guardar(setDoc(doc(db, "config", "general"), { mesas: Number(v.n) }))),
+    volver: () => { cuentaId = null; pintar(); },
+    mas: () => sumar(b, 1), menos: () => sumar(b, -1),
+    enviar: () => enviarPedido(c),
+    cobrar: () => cobrar(c),
+    liberar: () => { cuentaId = null; guardar(setDoc(doc(db, "cuentas", c.id), { estado: "cerrada" }, { merge: true })); pintar(); },
+    servir: () => guardar(setDoc(doc(db, "pedidos", id), { estado: "servido" }, { merge: true })),
+    anular: () => anular(por(S.pedidos)),
+    pagar: () => pagarFiado(por(S.fiados)),
+    insumo: () => editarInsumo(por(S.insumos)),
+    compra: () => compra(por(S.insumos)),
+    producto: () => editarProducto(por(S.productos)),
+  };
+  acciones[a]?.();
+};
+function sumar(boton, d) {
+  const o = boton.parentElement.querySelector("output");
+  o.textContent = borrador[o.dataset.p] = Math.max(0, (borrador[o.dataset.p] || 0) + d);
+}
+
+const red = () => ($("#net").textContent = navigator.onLine ? "" : "Sin conexión");
+addEventListener("online", red); addEventListener("offline", red); red();
+setInterval(() => { if (!$("#dlg").open && vista !== "caja") pintar(); }, 30000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");

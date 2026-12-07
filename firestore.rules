@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // CAMBIA estos dos correos por los vuestros (en minúsculas)
+    function socio() {
+      return request.auth != null && request.auth.token.email in ['tu@correo.com', 'companera@correo.com'];
+    }
+    function cuenta(id) { return /databases/$(database)/documents/cuentas/$(id); }
+
+    match /insumos/{id}   { allow read, write: if socio(); }
+    match /productos/{id} { allow read, write: if socio(); }
+    match /config/{id}    { allow read, write: if socio(); }
+
+    match /cuentas/{id} {
+      allow read, create: if socio();
+      allow update: if socio() && resource.data.estado == 'abierta';
+    }
+    match /pedidos/{id} {
+      allow read: if socio();
+      allow create: if socio() && getAfter(cuenta(request.resource.data.cuentaId)).data.estado == 'abierta';
+      allow update: if socio() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'abierta']);
+      allow delete: if socio() && resource.data.abierta == true;
+    }
+    // Los cobros no se pueden modificar ni borrar desde la app.
+    match /movimientos/{id} {
+      allow read: if socio();
+      allow create: if socio() && (
+        request.resource.data.tipo == 'cobroFiado' ||
+        (get(cuenta(id)).data.estado == 'abierta' && get(cuenta(id)).data.total == request.resource.data.total)
+      );
+    }
+    match /fiados/{id} {
+      allow read: if socio();
+      allow create, update: if socio() && request.resource.data.saldo >= 0;
+    }
+  }
+}
