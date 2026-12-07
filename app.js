@@ -10,6 +10,7 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 // El dinero se guarda en céntimos para evitar errores de redondeo.
 const S = { insumos: [], productos: [], cuentas: [], pendientes: [], pedidos: [], fiados: [], movimientos: [], mesas: 8 };
 let vista = "mesas", cuentaId = null, dia = hoy(), unsubs = [], unsubCaja = null, borrador = {};
+let calc = { id: "", nombre: "", pack: "", uds: "", venta: "" };
 
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -69,10 +70,12 @@ function login() {
 /* ---------- Vistas ---------- */
 function pintar() {
   if (!auth.currentUser) return;
+  // No repintar mientras se escribe en la calculadora (cerraría el teclado).
+  if (vista === "beneficio" && document.activeElement?.matches("#calc input")) return;
   $("#npend").textContent = S.pendientes.length || "";
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === vista));
   const c = S.cuentas.find((x) => x.id === cuentaId);
-  $("#main").innerHTML = c ? vCuenta(c) : { mesas: vMesas, pendientes: vPendientes, fiados: vFiados, stock: vStock, productos: vProductos, caja: vCaja }[vista]();
+  $("#main").innerHTML = c ? vCuenta(c) : { mesas: vMesas, pendientes: vPendientes, fiados: vFiados, stock: vStock, productos: vProductos, beneficio: vBeneficio, caja: vCaja }[vista]();
 }
 function tarjetaCuenta(c) {
   const esperando = S.pendientes.filter((p) => p.cuentaId === c.id);
@@ -110,11 +113,80 @@ function vStock() {
   return `<div class="row"><h2>Almacén</h2><button class="p" data-a="insumo">+ Artículo</button></div>` + [...S.insumos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small class="${i.stock <= i.minimo ? "bad" : ""}">${+i.stock.toFixed(2)} ${esc(i.unidad)}${i.stock <= i.minimo ? " · reponer" : ""}</small></span><button data-a="compra" data-id="${i.id}">Compra</button><button data-a="insumo" data-id="${i.id}">Editar</button></div>`).join("");
 }
 function vProductos() {
-  return `<div class="row"><h2>Carta y márgenes</h2><button class="p" data-a="producto">+ Producto</button></div>` + [...S.productos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((p) => {
+  return `<div class="row"><h2>Carta y márgenes</h2><button class="p" data-a="producto">+ Producto</button></div>` + botonEjemplos() + [...S.productos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((p) => {
     const c = costeProd(p), m = p.precio - c;
     return `<div class="card row"><span>${esc(p.nombre)}<small>Precio ${eur(p.precio)} · coste ${eur(c)}</small><span class="${m > 0 ? "good" : "bad"}">Margen ${eur(m)} (${p.precio ? Math.round((m / p.precio) * 100) : 0} %)</span></span><button data-a="producto" data-id="${p.id}">Editar</button></div>`;
   }).join("");
 }
+// Productos que se venden tal cual se compran (gastan 1 unidad de un artículo).
+const sencillos = () => S.productos.filter((p) => p.receta?.length === 1 && p.receta[0].cant === 1 && S.insumos.some((i) => i.id === p.receta[0].insumoId));
+function resultado() {
+  const pack = num(calc.pack), uds = num(calc.uds), venta = num(calc.venta);
+  if (!(calc.pack && calc.venta && pack >= 0 && uds > 0 && venta >= 0)) return "<p>Rellena los tres números para ver el beneficio.</p>";
+  const coste = pack / uds, gana = venta - coste;
+  const fila = (t, v) => `<div class="row"><span>${t}</span><b class="${gana > 0 ? "good" : "bad"}">${v}</b></div>`;
+  return `<div class="row"><span>Coste por unidad</span><b>${eur(coste * 100)}</b></div>` + fila("Beneficio por unidad", eur(gana * 100)) + fila(`Beneficio vendiendo las ${esc(calc.uds)}`, eur(gana * uds * 100)) + fila("Margen sobre la venta", `${venta ? Math.round((gana / venta) * 100) : 0} %`);
+}
+function vBeneficio() {
+  return `<h2>Calcular beneficio</h2><form id="calc" class="card">
+  <label>Producto<select id="cprod"><option value="">— Nuevo producto —</option>${sencillos().map((p) => `<option value="${p.id}" ${p.id === calc.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select></label>
+  ${campo("nombre", "Nombre", calc.nombre)}
+  ${campo("pack", "Precio del distribuidor por todo el paquete (€)", calc.pack, decimal)}
+  ${campo("uds", "Unidades que trae el paquete", calc.uds, 'type="number" min="1" step="1"')}
+  ${campo("venta", "Precio de venta de una unidad (€)", calc.venta, decimal)}
+  <div id="res">${resultado()}</div>
+  <p><button class="p">${calc.id ? "Guardar cambios" : "Guardar como producto nuevo"}</button></p>
+  <small>${calc.id ? "Actualiza nombre, coste y precio. El stock no cambia." : "Se añade a la carta, con las unidades del paquete como stock inicial."}</small></form>`;
+}
+function elegirCalc(id) {
+  const p = S.productos.find((x) => x.id === id);
+  const i = p && S.insumos.find((x) => x.id === p.receta[0].insumoId);
+  const uds = i?.packUds || 1;
+  calc = p ? { id, nombre: p.nombre, pack: String(+((i.coste * uds) / 100).toFixed(2)), uds: String(uds), venta: (p.precio / 100).toFixed(2) } : { id: "", nombre: "", pack: "", uds: "", venta: "" };
+  document.activeElement?.blur();
+  pintar();
+}
+function guardarCalc() {
+  const uds = num(calc.uds), coste = (num(calc.pack) / uds) * 100, nombre = calc.nombre.trim();
+  if (!(nombre && uds > 0 && coste >= 0 && cent(calc.venta) >= 0)) return toast("Revisa los datos");
+  const p = S.productos.find((x) => x.id === calc.id);
+  const b = writeBatch(db);
+  if (p) {
+    const i = S.insumos.find((x) => x.id === p.receta[0].insumoId);
+    b.update(doc(db, "insumos", i.id), { coste, packUds: uds, ...(i.nombre === p.nombre && { nombre }) });
+    b.update(doc(db, "productos", p.id), { nombre, precio: cent(calc.venta) });
+  } else {
+    const art = nuevo("insumos"), prod = nuevo("productos");
+    b.set(art, { nombre, unidad: "ud", coste, packUds: uds, stock: uds, minimo: 0 });
+    b.set(prod, { nombre, categoria: "Otros", precio: cent(calc.venta), receta: [{ insumoId: art.id, cant: 1 }] });
+    calc.id = prod.id;
+  }
+  document.activeElement?.blur();
+  guardar(b.commit()); pintar(); toast("Guardado");
+}
+
+/* ---------- Productos de ejemplo ---------- */
+// [id, nombre, categoría, precio (cént.), artículo, unidad, coste (cént.), stock, gasto por venta, uds. por paquete]
+const EJEMPLOS = [
+  ["ej-refresco", "Refresco lata", "Bebidas", 180, "Refresco lata", "ud", 50, 24, 1, 24],
+  ["ej-agua", "Agua 50 cl", "Bebidas", 100, "Agua 50 cl", "ud", 20, 24, 1, 24],
+  ["ej-helado", "Helado", "Helados", 200, "Helado", "ud", 70, 20, 1, 20],
+  ["ej-cana", "Caña", "Bebidas", 180, "Barril de cerveza", "ml", 0.3, 30000, 200, 30000],
+];
+const hayEjemplos = () => S.productos.some((p) => p.id.startsWith("ej-")) || S.insumos.some((i) => i.id.startsWith("ej-"));
+const botonEjemplos = () => `<p><button data-a="ejemplos">${hayEjemplos() ? "Borrar productos de ejemplo" : "Cargar productos de ejemplo"}</button></p>`;
+function ejemplos() {
+  const borrar = hayEjemplos();
+  if (borrar && !confirm("¿Borrar los productos de ejemplo y su stock?")) return;
+  const b = writeBatch(db);
+  EJEMPLOS.forEach(([id, nombre, categoria, precio, articulo, unidad, coste, stock, gasto, packUds]) => {
+    if (borrar) { b.delete(doc(db, "productos", id)); b.delete(doc(db, "insumos", id)); return; }
+    b.set(doc(db, "insumos", id), { nombre: articulo, unidad, coste, stock, minimo: gasto * 5, packUds });
+    b.set(doc(db, "productos", id), { nombre, categoria, precio, receta: [{ insumoId: id, cant: gasto }] });
+  });
+  guardar(b.commit());
+}
+
 function vCaja() {
   const ventas = S.movimientos.filter((m) => m.tipo === "venta"), cobros = S.movimientos.filter((m) => m.tipo === "cobroFiado");
   const suma = (l, k = "total") => l.reduce((s, m) => s + m[k], 0);
@@ -214,7 +286,13 @@ function editarProducto(p) {
 /* ---------- Eventos ---------- */
 $("#salir").onclick = () => signOut(auth);
 $("#nav").onclick = (e) => { const b = e.target.closest("button"); if (b) { vista = b.dataset.v; cuentaId = null; if (vista === "caja") verDia(hoy()); pintar(); } };
-$("#main").onchange = (e) => { if (e.target.id === "dia" && e.target.value) verDia(e.target.value); };
+$("#main").oninput = (e) => {
+  if (!e.target.closest("#calc") || !e.target.name) return;
+  calc[e.target.name] = e.target.value;
+  $("#res").innerHTML = resultado();
+};
+$("#main").addEventListener("submit", (e) => { if (e.target.id === "calc") { e.preventDefault(); guardarCalc(); } });
+$("#main").onchange = (e) => { if (e.target.id === "cprod") elegirCalc(e.target.value); if (e.target.id === "dia" && e.target.value) verDia(e.target.value); };
 $("#main").onclick = (e) => {
   const b = e.target.closest("[data-a]");
   if (!b) return;
@@ -237,6 +315,7 @@ $("#main").onclick = (e) => {
     insumo: () => editarInsumo(por(S.insumos)),
     compra: () => compra(por(S.insumos)),
     producto: () => editarProducto(por(S.productos)),
+    ejemplos,
   };
   acciones[a]?.();
 };
