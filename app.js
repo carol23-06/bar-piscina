@@ -81,7 +81,7 @@ function pintar() {
   $("#npend").textContent = S.pendientes.length || "";
   $("#navisos").textContent = avisos || "";
   $("#punto").hidden = !(S.pendientes.length || avisos);
-  $("#titulo").textContent = vista === "mesas" ? "Bar Piscina" : document.querySelector(`#nav [data-v="${vista}"]`).firstChild.textContent.trim();
+  $("#titulo").textContent = vista === "mesas" ? "Piscina de Albendea" : document.querySelector(`#nav [data-v="${vista}"]`).firstChild.textContent.trim();
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === vista));
   const c = S.cuentas.find((x) => x.id === cuentaId);
   $("#main").innerHTML = c ? vCuenta(c) : { mesas: vMesas, pendientes: vPendientes, fiados: vFiados, productos: vProductos, avisos: vAvisos, beneficio: vBeneficio, caja: vCaja }[vista]();
