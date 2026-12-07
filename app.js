@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, deleteDoc, increment } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, deleteDoc, increment, getDocsFromServer } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 const app = initializeApp(firebaseConfig);
@@ -10,6 +10,9 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 // El dinero se guarda en céntimos para evitar errores de redondeo.
 const S = { insumos: [], productos: [], cuentas: [], pendientes: [], pedidos: [], fiados: [], movimientos: [], mesas: 8 };
 let vista = "mesas", cuentaId = null, dia = hoy(), unsubs = [], unsubCaja = null, borrador = {};
+const PRIVADAS = ["caja", "beneficio"];
+const desplegados = new Set();
+let desbloqueado = false;
 let calc = { id: "", nombre: "", pack: "", uds: "", venta: "" };
 
 const $ = (s) => document.querySelector(s);
@@ -44,7 +47,7 @@ onAuthStateChanged(auth, (user) => {
   unsubs.forEach((u) => u()); unsubs = [];
   unsubCaja?.(); unsubCaja = null;
   $("#nav").hidden = $("#salir").hidden = !user;
-  if (!user) return login();
+  if (!user) { desbloqueado = false; vista = "mesas"; cuentaId = null; return login(); }
   const escuchar = (ref, fn) => unsubs.push(onSnapshot(ref, fn, () => toast("Sin permiso: revisa las reglas y tu correo.")));
   const col = (k, ref) => escuchar(ref, (s) => { S[k] = s.docs.map((d) => ({ id: d.id, ...d.data() })); pintar(); });
   col("insumos", collection(db, "insumos"));
@@ -75,7 +78,7 @@ function pintar() {
   $("#npend").textContent = S.pendientes.length || "";
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === vista));
   const c = S.cuentas.find((x) => x.id === cuentaId);
-  $("#main").innerHTML = c ? vCuenta(c) : { mesas: vMesas, pendientes: vPendientes, fiados: vFiados, stock: vStock, productos: vProductos, beneficio: vBeneficio, caja: vCaja }[vista]();
+  $("#main").innerHTML = c ? vCuenta(c) : { mesas: vMesas, pendientes: vPendientes, fiados: vFiados, productos: vProductos, beneficio: vBeneficio, caja: vCaja }[vista]();
 }
 function tarjetaCuenta(c) {
   const esperando = S.pendientes.filter((p) => p.cuentaId === c.id);
@@ -95,7 +98,10 @@ function vMesas() {
 const textoLineas = (p) => p.lineas.map((l) => `${l.cant} × ${esc(l.nombre)}`).join(", ");
 function vPendientes() {
   const ps = [...S.pendientes].sort((a, b) => a.creado - b.creado);
-  return "<h2>Por servir (el más antiguo primero)</h2>" + (ps.map((p) => `<div class="card row"><span><b>${esc(p.etiqueta)}</b> · <span class="${mins(p.creado) >= 10 ? "bad" : ""}">${mins(p.creado)} min</span><small>${textoLineas(p)}</small></span><button class="p" data-a="servir" data-id="${p.id}">Servido</button></div>`).join("") || "<p>No hay nada pendiente.</p>");
+  return "<h2>Por servir (el más antiguo primero)</h2>" + (ps.map((p) => {
+    const n = p.lineas.reduce((t, l) => t + l.cant, 0);
+    return `<div class="card"><details data-id="${p.id}" ${desplegados.has(p.id) ? "open" : ""}><summary><b>${esc(p.etiqueta)}</b> · <span class="${mins(p.creado) >= 10 ? "bad" : ""}">${mins(p.creado)} min</span> · ${n} ${n === 1 ? "producto" : "productos"}</summary><ul>${p.lineas.map((l) => `<li>${l.cant} × ${esc(l.nombre)}</li>`).join("")}</ul></details><button class="p" data-a="servir" data-id="${p.id}">Servido</button></div>`;
+  }).join("") || "<p>No hay nada pendiente.</p>");
 }
 function vCuenta(c) {
   const ps = S.pedidos.filter((p) => p.cuentaId === c.id).sort((a, b) => a.creado - b.creado);
@@ -109,13 +115,19 @@ function vFiados() {
   const fs = S.fiados.filter((f) => f.saldo > 0).sort((a, b) => b.saldo - a.saldo);
   return `<h2>Pendiente de cobro: ${eur(fs.reduce((s, f) => s + f.saldo, 0))}</h2>` + fs.map((f) => `<div class="card row"><span>${esc(f.nombre)}<small>Debe ${eur(f.saldo)}</small></span><button data-a="pagar" data-id="${esc(f.id)}">Cobrar</button></div>`).join("");
 }
-function vStock() {
-  return `<div class="row"><h2>Almacén</h2><button class="p" data-a="insumo">+ Artículo</button></div>` + [...S.insumos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small class="${i.stock <= i.minimo ? "bad" : ""}">${+i.stock.toFixed(2)} ${esc(i.unidad)}${i.stock <= i.minimo ? " · reponer" : ""}</small></span><button data-a="compra" data-id="${i.id}">Compra</button><button data-a="insumo" data-id="${i.id}">Editar</button></div>`).join("");
-}
 function vProductos() {
-  return `<div class="row"><h2>Carta y márgenes</h2><button class="p" data-a="producto">+ Producto</button></div>` + botonEjemplos() + [...S.productos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((p) => {
+  const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
+  const carta = [...S.productos].sort(porNombre).map((p) => {
+    const quedan = (p.receta || []).map((r) => Math.floor((S.insumos.find((i) => i.id === r.insumoId)?.stock ?? 0) / r.cant + 1e-9));
+    return `<div class="card row"><span>${esc(p.nombre)}<small>${eur(p.precio)}${quedan.length ? ` · quedan para ${Math.max(0, Math.min(...quedan))} ventas` : " · sin control de stock"}</small></span><button data-a="producto" data-id="${p.id}">Editar</button></div>`;
+  }).join("");
+  const almacen = [...S.insumos].sort(porNombre).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small class="${i.stock <= i.minimo ? "bad" : ""}">${+i.stock.toFixed(2)} ${esc(i.unidad)}${i.stock <= i.minimo ? " · reponer" : ""}</small></span><button data-a="compra" data-id="${i.id}">Compra</button><button data-a="insumo" data-id="${i.id}">Editar</button></div>`).join("");
+  return `<div class="row"><h2>Carta</h2><button class="p" data-a="producto">+ Producto</button></div>${carta}<div class="row"><h2>Almacén</h2><button class="p" data-a="insumo">+ Artículo</button></div>${almacen}${botonEjemplos()}`;
+}
+function listaMargenes() {
+  return "<h2>Margen de cada producto</h2>" + [...S.productos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((p) => {
     const c = costeProd(p), m = p.precio - c;
-    return `<div class="card row"><span>${esc(p.nombre)}<small>Precio ${eur(p.precio)} · coste ${eur(c)}</small><span class="${m > 0 ? "good" : "bad"}">Margen ${eur(m)} (${p.precio ? Math.round((m / p.precio) * 100) : 0} %)</span></span><button data-a="producto" data-id="${p.id}">Editar</button></div>`;
+    return `<div class="card"><span>${esc(p.nombre)}</span><small>Precio ${eur(p.precio)} · coste ${eur(c)}</small><span class="${m > 0 ? "good" : "bad"}">Margen ${eur(m)} (${p.precio ? Math.round((m / p.precio) * 100) : 0} %)</span></div>`;
   }).join("");
 }
 // Productos que se venden tal cual se compran (gastan 1 unidad de un artículo).
@@ -136,7 +148,7 @@ function vBeneficio() {
   ${campo("venta", "Precio de venta de una unidad (€)", calc.venta, decimal)}
   <div id="res">${resultado()}</div>
   <p><button class="p">${calc.id ? "Guardar cambios" : "Guardar como producto nuevo"}</button></p>
-  <small>${calc.id ? "Actualiza nombre, coste y precio. El stock no cambia." : "Se añade a la carta, con las unidades del paquete como stock inicial."}</small></form>`;
+  <small>${calc.id ? "Actualiza nombre, coste y precio. El stock no cambia." : "Se añade a la carta, con las unidades del paquete como stock inicial."}</small></form>${listaMargenes()}`;
 }
 function elegirCalc(id) {
   const p = S.productos.find((x) => x.id === id);
@@ -194,7 +206,8 @@ function vCaja() {
   const fila = (t, v) => `<div class="row"><span>${t}</span><b>${eur(v)}</b></div>`;
   return `<label>Día<input type="date" id="dia" value="${dia}"></label>
   <div class="card">${fila("Vendido", suma(ventas))}${fila("Coste de lo vendido", suma(ventas, "coste"))}${fila("Margen bruto", suma(ventas) - suma(ventas, "coste"))}</div>
-  <div class="card">${fila("Efectivo", por("efectivo"))}${fila("Tarjeta", por("tarjeta"))}${fila("Bizum", por("bizum"))}${fila("Dejado a deber", por("fiado"))}<small>Incluye ${eur(suma(cobros))} de fiados cobrados.</small></div>`;
+  <div class="card">${fila("Efectivo", por("efectivo"))}${fila("Tarjeta", por("tarjeta"))}${fila("Bizum", por("bizum"))}${fila("Dejado a deber", por("fiado"))}<small>Incluye ${eur(suma(cobros))} de fiados cobrados.</small></div>
+  <p><button class="d" data-a="reset">Poner los datos a cero</button></p>`;
 }
 
 /* ---------- Acciones ---------- */
@@ -273,7 +286,7 @@ function compra(i) {
   });
 }
 function editarProducto(p) {
-  if (!S.insumos.length) return toast("Primero añade artículos en Stock");
+  if (!S.insumos.length) return toast("Primero añade un artículo en Almacén");
   const filaReceta = (r = {}) => `<div class="row receta"><span><select><option value="">— artículo —</option>${S.insumos.map((i) => `<option value="${i.id}" ${i.id === r.insumoId ? "selected" : ""}>${esc(i.nombre)} (${esc(i.unidad)})</option>`).join("")}</select></span><input placeholder="Cantidad" value="${r.cant ?? ""}" ${decimal} style="width:110px"></div>`;
   formulario(p ? "Editar producto" : "Nuevo producto", campo("nombre", "Nombre", p?.nombre) + campo("categoria", "Categoría (Bebidas, Comida…)", p?.categoria) + campo("precio", "Precio de venta (€)", p ? (p.precio / 100).toFixed(2) : "", decimal) + `<label>Qué gasta del almacén cada unidad vendida</label><div id="receta">${(p?.receta?.length ? p.receta : [{}]).map(filaReceta).join("")}</div><button type="button" id="ing">+ Ingrediente</button> ` + (p ? '<button type="button" id="borrar" class="d">Borrar producto</button>' : ""), (v, form) => {
     const receta = [...form.querySelectorAll(".receta")].map((f) => ({ insumoId: f.querySelector("select").value, cant: num(f.querySelector("input").value) })).filter((r) => r.insumoId && r.cant > 0);
@@ -283,9 +296,70 @@ function editarProducto(p) {
   if (p) $("#borrar").onclick = () => { if (confirm("¿Borrar producto?")) { guardar(deleteDoc(doc(db, "productos", p.id))); $("#dlg").close(); } };
 }
 
+/* ---------- Zona privada y puesta a cero ---------- */
+// Comprueba la contraseña del usuario conectado (necesita internet).
+async function comprobarClave(clave) {
+  const u = auth.currentUser;
+  try {
+    await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, clave));
+    await u.getIdToken(true);
+    return true;
+  } catch (e) {
+    toast(e.code === "auth/network-request-failed" ? "Sin conexión: no se puede comprobar" : "Contraseña incorrecta");
+    return false;
+  }
+}
+const campoClave = campo("clave", "Tu contraseña", "", 'type="password" autocomplete="current-password"');
+function ir(destino) {
+  vista = destino; cuentaId = null;
+  if (!PRIVADAS.includes(destino)) desbloqueado = false;
+  if (destino === "caja") verDia(hoy());
+  document.activeElement?.blur();
+  pintar();
+}
+function pedirClave(destino) {
+  formulario("Zona privada", campoClave, ({ clave }) => {
+    comprobarClave(clave).then((ok) => { if (ok) { $("#dlg").close(); desbloqueado = true; ir(destino); } });
+    return false;
+  });
+}
+function ponerACero() {
+  formulario("Poner a cero", `<p class="bad">No se puede deshacer. Cerrad la app en el otro dispositivo.</p><label>Qué quieres borrar<select name="que" required><option value="">— elige —</option><option value="ventas">Ventas, cuentas, pedidos y fiados</option><option value="todo">Todo, incluidos productos y stock</option></select></label>${campoClave}`, ({ que, clave }, form) => {
+    const boton = form.querySelector("button.p");
+    boton.disabled = true;
+    comprobarClave(clave).then(async (ok) => {
+      if (!ok) return (boton.disabled = false);
+      try {
+        const cols = ["movimientos", "pedidos", "cuentas", "fiados", ...(que === "todo" ? ["productos", "insumos"] : [])];
+        const refs = (await Promise.all(cols.map((c) => getDocsFromServer(collection(db, c))))).flatMap((s) => s.docs.map((d) => d.ref));
+        for (let i = 0; i < refs.length; i += 400) {
+          const b = writeBatch(db);
+          refs.slice(i, i + 400).forEach((r) => b.delete(r));
+          await b.commit();
+        }
+        borrador = {}; desplegados.clear(); $("#dlg").close(); toast("Datos a cero");
+      } catch (e) {
+        console.error(e); boton.disabled = false;
+        toast("No se ha podido borrar. ¿Has publicado las reglas nuevas?");
+      }
+    });
+    return false;
+  });
+}
+// Si se apaga la pantalla o se cambia de app, la zona privada se vuelve a bloquear.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && PRIVADAS.includes(vista)) { $("#dlg").close(); ir("mesas"); }
+});
+$("#main").addEventListener("toggle", (e) => { const d = e.target; if (d.dataset.id) d.open ? desplegados.add(d.dataset.id) : desplegados.delete(d.dataset.id); }, true);
+
 /* ---------- Eventos ---------- */
 $("#salir").onclick = () => signOut(auth);
-$("#nav").onclick = (e) => { const b = e.target.closest("button"); if (b) { vista = b.dataset.v; cuentaId = null; if (vista === "caja") verDia(hoy()); pintar(); } };
+$("#nav").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (PRIVADAS.includes(b.dataset.v) && !desbloqueado) pedirClave(b.dataset.v);
+  else ir(b.dataset.v);
+};
 $("#main").oninput = (e) => {
   if (!e.target.closest("#calc") || !e.target.name) return;
   calc[e.target.name] = e.target.value;
@@ -316,6 +390,7 @@ $("#main").onclick = (e) => {
     compra: () => compra(por(S.insumos)),
     producto: () => editarProducto(por(S.productos)),
     ejemplos,
+    reset: ponerACero,
   };
   acciones[a]?.();
 };
