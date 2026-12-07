@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, deleteDoc, increment, getDocsFromServer } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, deleteDoc, increment, getDocsFromServer, disableNetwork, enableNetwork } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
 const app = initializeApp(firebaseConfig);
@@ -360,6 +360,9 @@ function ponerACero() {
     comprobarClave(clave).then(async (ok) => {
       if (!ok) return (boton.disabled = false);
       try {
+        // Reconecta para que la base de datos use la sesión recién comprobada.
+        await disableNetwork(db);
+        await enableNetwork(db);
         const cols = ["movimientos", "pedidos", "cuentas", "fiados", ...(que === "todo" ? ["productos", "insumos"] : [])];
         const refs = (await Promise.all(cols.map((c) => getDocsFromServer(collection(db, c))))).flatMap((s) => s.docs.map((d) => d.ref));
         for (let i = 0; i < refs.length; i += 400) {
@@ -370,7 +373,7 @@ function ponerACero() {
         borrador = {}; desplegados.clear(); $("#dlg").close(); toast("Datos a cero");
       } catch (e) {
         console.error(e); boton.disabled = false;
-        toast("No se ha podido borrar. ¿Has publicado las reglas nuevas?");
+        toast(e.code === "permission-denied" ? "Firebase no permite borrar: publica las reglas nuevas." : `No se ha podido borrar (${e.code || e.message})`);
       }
     });
     return false;
