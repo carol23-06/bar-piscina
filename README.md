@@ -38,3 +38,4 @@ Los avisos de stock bajo se ven en cocina, en Stock y avisos; el límite de cada
 - La app no emite tickets ni facturas y no sustituye a un TPV o programa de facturación.
 - Sin cobertura se puede seguir apuntando y se sincroniza al volver. Los cambios del otro no llegan hasta entonces.
 - Si los dos tocáis la misma cuenta a la vez, el servidor puede rechazar una operación: revisad la cuenta y repetidla.
+- https://carol23-06.github.io/bar-piscina/carta.html
