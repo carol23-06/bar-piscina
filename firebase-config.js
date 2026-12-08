@@ -7,6 +7,6 @@ export const firebaseConfig = {
 
 export const USUARIOS = {
   "cllandrescrespo@gmail.com": "cocina",   // tablet de la cocina
-  "karol.llandrescrespo@gmail.com": "sala",       // móvil de quien atiende las mesas
+  "karol.llandres@gmail.com": "sala",       // móvil de quien atiende las mesas
   "carolina.llandrescrespo5@gmail.com": "gestion", // gestión: beneficio, caja y fiados
 };
