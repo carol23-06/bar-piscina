@@ -19,9 +19,9 @@ a la vista: lo que protege los datos son las reglas. No subas contraseñas ni da
 
 ## 3. Los tres dispositivos
 Cada uno entra con su cuenta y solo ve lo suyo:
-- **Cocina**: la pantalla principal es Pendientes (el más antiguo primero, con minutos de espera por mesa y botón *Servido*). En las tres barras: Mesas (por si hay que cobrar), Stock, Avisos y Fiados; el stock y los fiados son solo lectura.
-- **Sala**: Mesas (apuntar pedidos y cobrar), Carta y stock (productos, artículos, compras, límites de aviso) y Fiados.
-- **Gestión**: Beneficio, Caja y Fiados. Sin contraseña para entrar; solo *Poner los datos a cero* la pide.
+- **Cocina**: la pantalla principal es Pendientes (el más antiguo primero, con minutos de espera por mesa y botón *Servido*). Suena un aviso cuando llega un pedido nuevo (hay que tocar la pantalla una vez al abrir la app para activar el sonido, y la tablet debe tener la app abierta y el volumen puesto). En el menú: Mesas (solo ver lo que han pedido y cobrar; no se hacen pedidos), Stock y avisos (en la misma pantalla) y Fiados; el stock y los fiados son solo lectura.
+- **Sala**: Mesas (apuntar pedidos y cobrar), Carta y stock (productos por categorías, artículos, botón *Comprar* que apunta el artículo en la lista de Compras de gestión, límites de aviso; no muestra las existencias) y Fiados. Al hacer un pedido se ve cuánto queda de cada producto, no deja pedir más de lo que hay y avisa arriba en rojo de lo que está agotado y en naranja de lo que ya ha llegado al límite de aviso de compra.
+- **Gestión** (abre en Beneficio): Beneficio (calcular y añadir productos, borrar uno concreto), Compras (lo que sala ha marcado para comprar; *Registrar compra* suma al stock y lo quita de la lista), Caja (por día: vendido, lo que cuesta lo vendido y lo ganado, también por producto) y Fiados. Sin contraseña para entrar; solo *Poner los datos a cero* la pide.
 
 ## 4. En el móvil y la tablet
 Abre la dirección en Chrome > menú > **Instalar aplicación** o **Añadir a pantalla de inicio**.
@@ -31,7 +31,7 @@ Abre la dirección en Chrome > menú > **Instalar aplicación** o **Añadir a pa
 2. **Productos**: precio y qué gasta cada venta (caña = 200 ml de barril).
 3. **Mesas**: ajusta el número de mesas.
 
-Los avisos de stock bajo se ven en cocina; el límite de cada artículo se cambia en Carta y stock > Editar artículo.
+Los avisos de stock bajo se ven en cocina, en Stock y avisos; el límite de cada artículo se cambia en Carta y stock > Editar artículo.
 
 ## A tener en cuenta
 - El margen es precio menos coste de ingredientes: no descuenta IVA, mermas (espuma, roturas) ni gastos fijos.
