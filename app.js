@@ -15,7 +15,7 @@ let vista = null, perfil = null, cuentaId = null, dia = hoy(), unsubs = [], unsu
 // Cada dispositivo entra con su cuenta (correo en USUARIOS) y solo ve y carga lo suyo.
 // Los permisos de verdad están en firestore.rules; esto solo ordena la pantalla.
 const PERFIL = {
-  cocina:  { inicio: "pendientes", vistas: ["pendientes", "mesas", "stock", "fiados"], datos: ["insumos", "productos", "cuentas", "pendientes", "pedidos", "fiados", "config"] },
+  cocina:  { inicio: "pendientes", vistas: ["pendientes", "mesas", "stock", "fiados"], datos: ["insumos", "productos", "cuentas", "pendientes", "pedidos", "fiados", "config", "compras"] },
   sala:    { inicio: "mesas", vistas: ["mesas", "productos", "fiados"], datos: ["insumos", "productos", "cuentas", "pendientes", "pedidos", "fiados", "config", "compras"] },
   gestion: { inicio: "beneficio", vistas: ["beneficio", "compras", "caja", "fiados"], datos: ["insumos", "productos", "fiados", "caja", "compras"] },
 };
@@ -83,7 +83,7 @@ onAuthStateChanged(auth, (user) => {
   vista = PERFIL[perfil].inicio;
   $("#nav").innerHTML = PERFIL[perfil].vistas.map((v) => `<button data-v="${v}">${TITULOS[v]}${v === "pendientes" ? ' <b id="npend"></b>' : v === "stock" ? ' <b id="navisos"></b>' : v === "compras" ? ' <b id="ncompras"></b>' : ""}</button>`).join("");
   const escuchar = (ref, fn) => unsubs.push(onSnapshot(ref, fn, () => toast("Sin permiso: revisa las reglas y tu correo.")));
-  const col = (k, ref) => escuchar(ref, (s) => { S[k] = s.docs.map((d) => ({ id: d.id, ...d.data() })); if (k === "pendientes") avisarNuevos(); pintar(); });
+  const col = (k, ref) => escuchar(ref, (s) => { S[k] = s.docs.map((d) => ({ id: d.id, ...d.data(), ...(k === "pendientes" ? { _local: d.metadata.hasPendingWrites } : {}) })); if (k === "pendientes") avisarNuevos(); pintar(); });
   const fuentes = {
     insumos: () => col("insumos", collection(db, "insumos")),
     productos: () => col("productos", collection(db, "productos")),
@@ -134,14 +134,13 @@ function vMesas() {
   let h = '<div class="grid">';
   for (let n = 1; n <= S.mesas; n++) {
     const cs = S.cuentas.filter((c) => c.mesa === n);
-    h += cs.length ? cs.map(tarjetaCuenta).join("") : `<button ${perfil === "cocina" ? "disabled" : `data-a="ocupar" data-n="${n}"`}><b>Mesa ${n}</b><small>Libre</small></button>`;
+    h += cs.length ? cs.map(tarjetaCuenta).join("") : `<button data-a="ocupar" data-n="${n}"><b>Mesa ${n}</b><small>Libre</small></button>`;
   }
   const otras = S.cuentas.filter((c) => !c.mesa || c.mesa > S.mesas);
-  if (perfil === "cocina") return h + `</div>${otras.length ? `<h2>Otras cuentas</h2><div class="grid">${otras.map(tarjetaCuenta).join("")}</div>` : ""}`;
-  return h + `</div><h2>Otras cuentas</h2><div class="grid">${otras.map(tarjetaCuenta).join("")}<button data-a="barra">+ Cuenta en barra</button></div><p><button data-a="mesas">Cambiar número de mesas</button></p>`;
+  return h + `</div><h2>Otras cuentas</h2><div class="grid">${otras.map(tarjetaCuenta).join("")}<button data-a="barra">+ Cuenta en barra</button></div>${perfil === "cocina" ? "" : '<p><button data-a="mesas">Cambiar número de mesas</button></p>'}`;
 }
 const textoLineas = (p) => p.lineas.map((l) => `${l.cant} × ${esc(l.nombre)}`).join(", ");
-// Sonido de aviso (solo cocina). El navegador no deja sonar hasta que alguien toca la pantalla una vez.
+// Sonido de aviso (solo cocina): el mismo timbre suena dos veces y para solo. El navegador no deja sonar hasta que alguien toca la pantalla una vez.
 const sonidoListo = () => audio?.state === "running";
 function desbloquear() {
   try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
@@ -151,7 +150,7 @@ function desbloquear() {
 function sonar() {
   desbloquear();
   if (!audio) return;
-  const tocar = () => [0].forEach((t) => [880, 1320].forEach((f, k) => {
+  const tocar = () => [0, 0.9].forEach((t) => [880, 1320].forEach((f, k) => {
     const o = audio.createOscillator(), g = audio.createGain(), t0 = audio.currentTime + t + k * 0.18;
     o.frequency.value = f; o.connect(g); g.connect(audio.destination);
     g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
@@ -163,7 +162,8 @@ function sonar() {
 // Suena cuando llega a cocina un pedido que no estaba antes (la primera carga no cuenta).
 function avisarNuevos() {
   const ids = new Set(S.pendientes.map((p) => p.id));
-  if (perfil === "cocina" && pendVistos && [...ids].some((id) => !pendVistos.has(id))) sonar();
+  // Los pedidos que apunta la propia cocina (aún sin confirmar por el servidor) no suenan.
+  if (perfil === "cocina" && pendVistos && S.pendientes.some((p) => !pendVistos.has(p.id) && !p._local)) sonar();
   pendVistos = ids;
 }
 function vPendientes() {
@@ -195,13 +195,12 @@ function disponibles(p, uso = {}) {
   return Math.max(0, m);
 }
 function vCuenta(c) {
-  const sala = perfil !== "cocina"; // cocina solo ve lo pedido y cobra
   const ps = S.pedidos.filter((p) => p.cuentaId === c.id).sort((a, b) => a.creado - b.creado);
-  const boton = ps.length ? '<button class="p" data-a="cobrar">Cobrar</button>' : sala ? '<button class="p" data-a="liberar">Liberar</button>' : "";
-  const lista = ps.map((p) => `<div class="card row"><span>${textoLineas(p)}<small>${p.estado === "pendiente" ? `Pendiente · ${mins(p.creado)} min` : "Servido"}</small></span>${sala ? `<button class="d" data-a="anular" data-id="${p.id}">Anular</button>` : ""}</div>`).join("") || (sala ? "" : "<p>Esta cuenta aún no tiene pedidos.</p>");
+  const boton = ps.length ? '<button class="p" data-a="cobrar">Cobrar</button>' : '<button class="p" data-a="liberar">Liberar</button>';
+  const lista = ps.map((p) => `<div class="card row"><span>${textoLineas(p)}<small>${p.estado === "pendiente" ? `Pendiente · ${mins(p.creado)} min` : "Servido"}</small></span><button class="d" data-a="anular" data-id="${p.id}">Anular</button></div>`).join("");
   let pedido = "";
   let aviso = "";
-  if (sala) {
+  {
     const uso = usoBorrador();
     // Queda poco = algún artículo de la receta ha llegado al límite en el que se avisa para comprar.
     const poco = (p) => disponibles(p) > 0 && (p.receta || []).some((r) => { const i = S.insumos.find((x) => x.id === r.insumoId); return i && i.stock <= i.minimo; });
@@ -222,18 +221,37 @@ function vFiados() {
   const fs = S.fiados.filter((f) => f.saldo > 0).sort((a, b) => b.saldo - a.saldo);
   return `<h2>Pendiente de cobro: ${eur(fs.reduce((s, f) => s + f.saldo, 0))}</h2>` + fs.map((f) => `<div class="card row"><span>${esc(f.nombre)}<small>Debe ${eur(f.saldo)}</small></span>${perfil === "cocina" ? "" : `<button data-a="pagar" data-id="${esc(f.id)}">Cobrar</button>`}</div>`).join("") || "<p>No hay fiados pendientes.</p>";
 }
+const insumosDe = (p) => (p.receta || []).map((r) => S.insumos.find((i) => i.id === r.insumoId)).filter(Boolean);
+const botonComprarProducto = (p) => {
+  const is = insumosDe(p);
+  if (!is.length) return "";
+  return is.every((i) => S.compras.some((c) => c.id === i.id)) ? '<button disabled>En compras ✓</button>' : `<button data-a="comprarprod" data-id="${p.id}">Comprar</button>`;
+};
+// Comprar desde la carta: apunta en Compras los artículos que gasta el producto (si son varios, se elige cuáles).
+function comprarProducto(p) {
+  const pend = insumosDe(p).filter((i) => !S.compras.some((c) => c.id === i.id));
+  if (!pend.length) return;
+  if (pend.length === 1) return pedirCompra(pend[0]);
+  formulario(`Comprar para ${p.nombre}`, pend.map((i) => `<label class="check"><input type="checkbox" name="i-${esc(i.id)}" checked> ${esc(i.nombre)}<small>Quedan ${cantidad(i)}</small></label>`).join(""), (v) => {
+    const elegidos = pend.filter((i) => `i-${i.id}` in v);
+    if (!elegidos.length) { toast("Elige algún artículo"); return false; }
+    elegidos.forEach((i) => guardar(setDoc(doc(db, "compras", i.id), { nombre: i.nombre, unidad: i.unidad, creado: Date.now() })));
+    toast(`Apuntado en Compras: ${elegidos.map((i) => i.nombre).join(", ")}`);
+  });
+}
 function vProductos() {
   const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
-  const carta = chipsCat(S.productos) + porCategorias(S.productos, (p) => `<div class="card row"><span>${esc(p.nombre)}</span><b>${eur(p.precio)}</b><button data-a="producto" data-id="${p.id}">Editar</button><button class="d" data-a="borrar" data-id="${p.id}">Borrar</button></div>`);
-  const almacen = [...S.insumos].sort(porNombre).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small>Se cuenta en ${esc(i.unidad)}</small></span>${S.compras.some((c) => c.id === i.id) ? '<button disabled>En compras ✓</button>' : `<button data-a="comprar" data-id="${i.id}">Comprar</button>`}<button data-a="insumo" data-id="${i.id}">Editar</button></div>`).join("");
-  return `<div class="row"><h2>Carta</h2><button class="p" data-a="producto">+ Producto</button></div>${carta}<div class="row"><h2>Almacén</h2><button class="p" data-a="insumo">+ Artículo</button></div>${almacen}${botonEjemplos()}`;
+  const carta = chipsCat(S.productos) + porCategorias(S.productos, (p) => `<div class="card row"><span>${esc(p.nombre)}</span><b>${eur(p.precio)}</b>${botonComprarProducto(p)}<button data-a="producto" data-id="${p.id}">Editar</button><button class="d" data-a="borrar" data-id="${p.id}">Borrar</button></div>`);
+  const almacen = [...S.insumos].sort(porNombre).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small>Se cuenta en ${esc(i.unidad)}</small></span>${botonComprar(i)}<button data-a="insumo" data-id="${i.id}">Editar</button></div>`).join("");
+  return `<h2>Carta</h2>${carta}<div class="row"><h2>Almacén</h2><button class="p" data-a="insumo">+ Artículo</button></div>${almacen}${botonEjemplos()}`;
 }
 // Stock y avisos de cocina, en una sola pantalla y solo lectura. Los límites se cambian en Carta y stock > Editar artículo (sala).
 const cantidad = (i) => `${+i.stock.toFixed(2)} ${esc(i.unidad)}`;
 const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
+const botonComprar = (i) => S.compras.some((c) => c.id === i.id) ? '<button disabled>En compras ✓</button>' : `<button data-a="comprar" data-id="${i.id}">Comprar</button>`;
 function vStock() {
-  const avisos = bajos().sort(porNombre).map((i) => `<div class="card alerta"><b>${esc(i.nombre)}</b><small>Quedan ${cantidad(i)} · aviso en ${i.minimo} ${esc(i.unidad)}</small></div>`).join("") || "<p>No hay avisos.</p>";
-  const todo = [...S.insumos].filter((i) => !(i.retirado && !enUso(i.id))).sort(porNombre).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small class="${i.stock <= i.minimo ? "bad" : ""}">Quedan ${cantidad(i)}${i.stock <= i.minimo ? " · reponer" : ""}</small></span></div>`).join("") || "<p>No hay artículos en el almacén.</p>";
+  const avisos = bajos().sort(porNombre).map((i) => `<div class="card alerta row"><span><b>${esc(i.nombre)}</b><small>Quedan ${cantidad(i)} · aviso en ${i.minimo} ${esc(i.unidad)}</small></span>${botonComprar(i)}</div>`).join("") || "<p>No hay avisos.</p>";
+  const todo = [...S.insumos].filter((i) => !(i.retirado && !enUso(i.id))).sort(porNombre).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small class="${i.stock <= i.minimo ? "bad" : ""}">Quedan ${cantidad(i)}${i.stock <= i.minimo ? " · reponer" : ""}</small></span>${botonComprar(i)}</div>`).join("") || "<p>No hay artículos en el almacén.</p>";
   return `<h2>Avisos de stock bajo</h2>${avisos}<h2>Todo el stock</h2>${todo}`;
 }
 function listaMargenes() {
@@ -531,8 +549,8 @@ $("#main").onclick = (e) => {
   const { a, id, n } = b.dataset;
   const c = S.cuentas.find((x) => x.id === cuentaId);
   const por = (l) => l.find((x) => x.id === id);
-  // Cocina solo mira las cuentas y cobra: no abre mesas, no apunta ni anula pedidos.
-  if (perfil === "cocina" && ["ocupar", "barra", "mas", "menos", "enviar", "anular", "liberar", "mesas"].includes(a)) return;
+  // Cocina trabaja con las mesas igual que sala; solo el número de mesas lo cambia sala.
+  if (perfil === "cocina" && a === "mesas") return;
   const acciones = {
     abrir: () => { cuentaId = id; borrador = {}; pintar(); },
     ocupar: () => abrirCuenta(`Mesa ${n}`, Number(n)),
@@ -554,6 +572,7 @@ $("#main").onclick = (e) => {
     sonido: () => { sonar(); setTimeout(pintar, 400); },
     ircat: () => document.getElementById(`cat-${n}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     comprar: () => pedirCompra(por(S.insumos)),
+    comprarprod: () => comprarProducto(por(S.productos)),
     quitarcompra: () => guardar(deleteDoc(doc(db, "compras", id))),
     reset: ponerACero,
   };
