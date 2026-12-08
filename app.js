@@ -8,6 +8,7 @@ const auth = getAuth(app);
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 
 // El dinero se guarda en céntimos para evitar errores de redondeo.
+const ALERGENOS = ["Gluten", "Crustáceos", "Huevo", "Pescado", "Cacahuetes", "Soja", "Lácteos", "Frutos de cáscara", "Apio", "Mostaza", "Sésamo", "Sulfitos", "Altramuces", "Moluscos"];
 const S = { insumos: [], productos: [], cuentas: [], pendientes: [], pedidos: [], fiados: [], movimientos: [], mesas: 8 };
 let vista = "mesas", cuentaId = null, dia = hoy(), unsubs = [], unsubCaja = null, borrador = {};
 const PRIVADAS = ["caja", "beneficio"];
@@ -306,9 +307,9 @@ function compra(i) {
 function editarProducto(p) {
   if (!S.insumos.length) return toast("Primero añade un artículo en Almacén");
   const filaReceta = (r = {}) => `<div class="row receta"><span><select><option value="">— artículo —</option>${S.insumos.map((i) => `<option value="${i.id}" ${i.id === r.insumoId ? "selected" : ""}>${esc(i.nombre)} (${esc(i.unidad)})</option>`).join("")}</select></span><input placeholder="Cantidad" value="${r.cant ?? ""}" ${decimal} style="width:110px"></div>`;
-  formulario(p ? "Editar producto" : "Nuevo producto", campo("nombre", "Nombre", p?.nombre) + campo("categoria", "Categoría (Bebidas, Comida…)", p?.categoria) + campo("precio", "Precio de venta (€)", p ? (p.precio / 100).toFixed(2) : "", decimal) + `<label>Qué gasta del almacén cada unidad vendida</label><div id="receta">${(p?.receta?.length ? p.receta : [{}]).map(filaReceta).join("")}</div><button type="button" id="ing">+ Ingrediente</button> ` + (p ? '<button type="button" id="borrar" class="d">Borrar producto</button>' : ""), (v, form) => {
+  formulario(p ? "Editar producto" : "Nuevo producto", campo("nombre", "Nombre", p?.nombre) + campo("categoria", "Categoría (Bebidas, Comida…)", p?.categoria) + campo("precio", "Precio de venta (€)", p ? (p.precio / 100).toFixed(2) : "", decimal) + `<label>Qué gasta del almacén cada unidad vendida</label><div id="receta">${(p?.receta?.length ? p.receta : [{}]).map(filaReceta).join("")}</div><button type="button" id="ing">+ Ingrediente</button> ` + (p ? '<button type="button" id="borrar" class="d">Borrar producto</button>' : "") + `<details><summary>Alérgenos (se ven en la carta de clientes)</summary>${ALERGENOS.map((a) => `<label class="check"><input type="checkbox" value="${a}" ${p?.alergenos?.includes(a) ? "checked" : ""}> ${a}</label>`).join("")}</details>`, (v, form) => {
     const receta = [...form.querySelectorAll(".receta")].map((f) => ({ insumoId: f.querySelector("select").value, cant: num(f.querySelector("input").value) })).filter((r) => r.insumoId && r.cant > 0);
-    guardar(setDoc(p ? doc(db, "productos", p.id) : nuevo("productos"), { nombre: v.nombre.trim(), categoria: v.categoria.trim(), precio: cent(v.precio), receta }));
+    guardar(setDoc(p ? doc(db, "productos", p.id) : nuevo("productos"), { nombre: v.nombre.trim(), categoria: v.categoria.trim(), precio: cent(v.precio), receta, alergenos: [...form.querySelectorAll(".check input:checked")].map((x) => x.value) }));
   });
   $("#ing").onclick = () => $("#receta").insertAdjacentHTML("beforeend", filaReceta());
   if (p) $("#borrar").onclick = () => borrarProducto(p);

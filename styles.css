@@ -26,3 +26,4 @@ input.min{width:100px}
 dialog{border:0;border-radius:14px;width:min(440px,94vw);padding:16px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--t);color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9;width:max-content;max-width:90vw}
 summary{cursor:pointer;padding:10px 0;min-height:44px}details ul{margin:0 0 12px;padding-left:20px;line-height:1.8}
+.check{display:flex;gap:10px;align-items:center;color:var(--t);margin:0}.check input{width:22px}

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0369a1">
+<title>Carta · Piscina de Albendea</title>
+<meta property="og:title" content="Carta · Piscina de Albendea">
+<meta property="og:image" content="https://carol23-06.github.io/bar-piscina/icon-512.png">
+<link rel="icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:17px system-ui,sans-serif;background:#f1f5f9;color:#0f172a}
+header{background:#fff;text-align:center;padding:16px;border-bottom:4px solid #0369a1}
+header img{width:140px;height:140px}
+h1{margin:4px 0;font-size:26px;color:#0369a1}
+main{max-width:600px;margin:auto;padding:0 16px 24px}
+h2{color:#0369a1;margin:24px 0 8px}
+.p{background:#fff;border-radius:12px;padding:14px;margin-bottom:8px;display:flex;justify-content:space-between;gap:12px}
+small{display:block;color:#475569;font-size:14px}
+button{display:block;margin:24px auto;font:inherit;padding:12px 24px;border:0;border-radius:10px;background:#0369a1;color:#fff}
+footer{text-align:center;color:#475569;font-size:14px}
+</style>
+</head>
+<body>
+<header><img src="icon-512.png" alt=""><h1>Piscina de Albendea</h1><div>Nuestra carta</div></header>
+<main>
+<div id="carta" aria-live="polite"><p>Cargando la carta…</p></div>
+<button id="compartir">Compartir la carta</button>
+<footer>Si tienes alguna alergia o intolerancia, pregúntanos antes de pedir.</footer>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
+import { getFirestore, collection, getDocs } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore-lite.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const eur = (c) => (c / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
+const caja = document.querySelector("#carta");
+
+document.querySelector("#compartir").onclick = async (e) => {
+  const url = location.href;
+  try {
+    if (navigator.share) await navigator.share({ title: document.title, url });
+    else { await navigator.clipboard.writeText(url); e.target.textContent = "Enlace copiado"; }
+  } catch {}
+};
+
+try {
+  const s = await getDocs(collection(getFirestore(initializeApp(firebaseConfig)), "productos"));
+  const ps = s.docs.map((d) => d.data()).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  const cats = [...new Set(ps.map((p) => p.categoria))].sort();
+  caja.innerHTML = cats.map((c) => `<h2>${esc(c)}</h2>` + ps.filter((p) => p.categoria === c).map((p) => `<div class="p"><span>${esc(p.nombre)}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}</span><b>${eur(p.precio)}</b></div>`).join("")).join("") || "<p>Pronto publicaremos la carta.</p>";
+} catch (e) {
+  console.error(e);
+  caja.innerHTML = "<p>No se ha podido cargar la carta. Revisa tu conexión y vuelve a intentarlo.</p>";
+}
+</script>
+</body>
+</html>
