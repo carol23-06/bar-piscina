@@ -27,3 +27,10 @@ dialog{border:0;border-radius:14px;width:min(440px,94vw);padding:16px}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--t);color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9;width:max-content;max-width:90vw}
 summary{cursor:pointer;padding:10px 0;min-height:44px}details ul{margin:0 0 12px;padding-left:20px;line-height:1.8}
 .check{display:flex;gap:10px;align-items:center;color:var(--t);margin:0}.check input{width:22px}
+
+button:disabled{opacity:.45;cursor:default}
+.agotado{opacity:.6}
+.aviso{border:2px solid var(--w);background:#fef3c7}.warn{color:var(--w);font-weight:600}.poco{border-left:6px solid var(--w)}
+.chips{position:sticky;top:0;z-index:2;display:flex;gap:8px;overflow-x:auto;padding:8px 0;background:var(--bg)}
+.chips button{flex:0 0 auto;min-height:40px;border-radius:99px}
+h2[id^=cat-]{scroll-margin-top:60px}
