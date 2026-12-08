@@ -15,7 +15,10 @@ header{background:#fff;text-align:center;padding:16px;border-bottom:4px solid #0
 header img{width:140px;height:140px}
 h1{margin:4px 0;font-size:26px;color:#0369a1}
 main{max-width:600px;margin:auto;padding:0 16px 24px}
-h2{color:#0369a1;margin:24px 0 8px}
+h2{color:#0369a1;margin:24px 0 8px;scroll-margin-top:64px}
+html{scroll-behavior:smooth}
+.chips{position:sticky;top:0;z-index:2;display:flex;gap:8px;overflow-x:auto;padding:10px 0;background:#f1f5f9}
+.chips a{flex:0 0 auto;padding:8px 16px;border-radius:99px;background:#fff;color:#0369a1;text-decoration:none;font-size:16px;border:1px solid #bae6fd}
 .p{background:#fff;border-radius:12px;padding:14px;margin-bottom:8px;display:flex;justify-content:space-between;gap:12px}
 small{display:block;color:#475569;font-size:14px}
 button{display:block;margin:24px auto;font:inherit;padding:12px 24px;border:0;border-radius:10px;background:#0369a1;color:#fff}
@@ -49,8 +52,12 @@ document.querySelector("#compartir").onclick = async (e) => {
 try {
   const s = await getDocs(collection(getFirestore(initializeApp(firebaseConfig)), "productos"));
   const ps = s.docs.map((d) => d.data()).sort((a, b) => a.nombre.localeCompare(b.nombre));
-  const cats = [...new Set(ps.map((p) => p.categoria))].sort();
-  caja.innerHTML = cats.map((c) => `<h2>${esc(c)}</h2>` + ps.filter((p) => p.categoria === c).map((p) => `<div class="p"><span>${esc(p.nombre)}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}</span><b>${eur(p.precio)}</b></div>`).join("")).join("") || "<p>Pronto publicaremos la carta.</p>";
+  const base = ["Bebidas", "Cervezas", "Refrescos", "Helados", "Comida", "Bocadillos", "Postres", "Otros"];
+  const catDe = (p) => (p.categoria || "").trim() || "Otros";
+  const rango = (c) => (c === "Otros" ? 999 : base.includes(c) ? base.indexOf(c) : 100);
+  const cats = [...new Set(ps.map(catDe))].sort((a, b) => rango(a) - rango(b) || a.localeCompare(b));
+  const chips = cats.length > 1 ? `<nav class="chips">${cats.map((c, i) => `<a href="#c${i}">${esc(c)}</a>`).join("")}</nav>` : "";
+  caja.innerHTML = chips + cats.map((c, i) => `<h2 id="c${i}">${esc(c)}</h2>` + ps.filter((p) => catDe(p) === c).map((p) => `<div class="p"><span>${esc(p.nombre)}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}</span><b>${eur(p.precio)}</b></div>`).join("")).join("") || "<p>Pronto publicaremos la carta.</p>";
 } catch (e) {
   console.error(e);
   caja.innerHTML = "<p>No se ha podido cargar la carta. Revisa tu conexión y vuelve a intentarlo.</p>";
