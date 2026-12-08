@@ -1,5 +1,5 @@
 // Guarda la app en el dispositivo para que abra aunque falle la cobertura.
-const CACHE = "bar-v1";
+const CACHE = "bar-v2";
 const SDK = "https://www.gstatic.com/firebasejs/12.18.0/firebase-";
 self.addEventListener("install", (e) => {
   self.skipWaiting();
