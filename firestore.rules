@@ -1,37 +1,56 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // CAMBIA estos dos correos por los vuestros (en minúsculas)
-    function socio() {
-      return request.auth != null && request.auth.token.email in ['tu@correo.com', 'companera@correo.com'];
-    }
-    function cuenta(id) { return /databases/$(database)/documents/cuentas/$(id); }
+    // CAMBIA estos correos por los de las tres cuentas (en minúsculas).
+    // Tienen que ser los mismos que en USUARIOS, en firebase-config.js.
+    function esCocina()  { return request.auth != null && request.auth.token.email in ['cocina@correo.com']; }
+    function esSala()    { return request.auth != null && request.auth.token.email in ['sala@correo.com']; }
+    function esGestion() { return request.auth != null && request.auth.token.email in ['gestion@correo.com']; }
+    // Cocina puede abrir las mesas y cobrar si hace falta (mismos permisos que sala en cuentas y pedidos).
+    function mesas()     { return esSala() || esCocina(); }
+    function personal()  { return esCocina() || esSala() || esGestion(); }
+    function cuenta(id)  { return /databases/$(database)/documents/cuentas/$(id); }
 
-    match /insumos/{id}   { allow read, write: if socio(); }
-    match /productos/{id} { allow read, write: if socio(); }
-    match /config/{id}    { allow read, write: if socio(); }
+    // Almacén: cocina solo mira (únicamente puede cambiar el stock al apuntar o anular pedidos).
+    match /insumos/{id} {
+      allow read: if personal();
+      allow write: if esSala() || esGestion();
+      allow update: if esCocina() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock']);
+    }
+    // La carta es pública: la lee carta.html sin iniciar sesión.
+    match /productos/{id} {
+      allow read: if true;
+      allow write: if esSala() || esGestion();
+    }
+    match /config/{id} {
+      allow read: if mesas() || esGestion();
+      allow write: if esSala();
+    }
 
     match /cuentas/{id} {
-      allow read, create: if socio();
-      allow update: if socio() && resource.data.estado == 'abierta';
+      allow read: if mesas() || esGestion();
+      allow create: if mesas();
+      allow update: if mesas() && resource.data.estado == 'abierta';
+      allow delete: if esGestion();   // solo al poner a cero
     }
     match /pedidos/{id} {
-      allow read: if socio();
-      allow create: if socio() && getAfter(cuenta(request.resource.data.cuentaId)).data.estado == 'abierta';
-      allow update: if socio() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'abierta']);
-      allow delete: if socio() && resource.data.abierta == true;
+      allow read: if personal();
+      allow create: if mesas() && getAfter(cuenta(request.resource.data.cuentaId)).data.estado == 'abierta';
+      // Marcar servido y cerrar el pedido al cobrar.
+      allow update: if mesas() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'abierta']);
+      allow delete: if (mesas() && resource.data.abierta == true) || esGestion();
     }
-    // Los cobros no se pueden modificar ni borrar desde la app.
+    // Los cobros no se modifican. Solo gestión puede borrarlos, al poner a cero.
     match /movimientos/{id} {
-      allow read: if socio();
-      allow create: if socio() && (
-        request.resource.data.tipo == 'cobroFiado' ||
-        (get(cuenta(id)).data.estado == 'abierta' && get(cuenta(id)).data.total == request.resource.data.total)
-      );
+      allow read: if esGestion();
+      allow create: if ((mesas() || esGestion()) && request.resource.data.tipo == 'cobroFiado')
+                    || (mesas() && get(cuenta(id)).data.estado == 'abierta' && get(cuenta(id)).data.total == request.resource.data.total);
+      allow delete: if esGestion();
     }
     match /fiados/{id} {
-      allow read: if socio();
-      allow create, update: if socio() && request.resource.data.saldo >= 0;
+      allow read: if personal();
+      allow create, update: if (mesas() || esGestion()) && request.resource.data.saldo >= 0;
+      allow delete: if esGestion();
     }
   }
 }
