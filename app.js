@@ -1,7 +1,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, deleteDoc, increment, getDocsFromServer, disableNetwork, enableNetwork } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
-import { firebaseConfig } from "./firebase-config.js";
+import { firebaseConfig, USUARIOS } from "./firebase-config.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -10,8 +10,15 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 // El dinero se guarda en céntimos para evitar errores de redondeo.
 const ALERGENOS = ["Gluten", "Crustáceos", "Huevo", "Pescado", "Cacahuetes", "Soja", "Lácteos", "Frutos de cáscara", "Apio", "Mostaza", "Sésamo", "Sulfitos", "Altramuces", "Moluscos"];
 const S = { insumos: [], productos: [], cuentas: [], pendientes: [], pedidos: [], fiados: [], movimientos: [], mesas: 8 };
-let vista = "mesas", cuentaId = null, dia = hoy(), unsubs = [], unsubCaja = null, borrador = {};
-const PRIVADAS = ["caja", "beneficio"];
+let vista = null, perfil = null, cuentaId = null, dia = hoy(), unsubs = [], unsubCaja = null, borrador = {};
+// Cada dispositivo entra con su cuenta (correo en USUARIOS) y solo ve y carga lo suyo.
+// Los permisos de verdad están en firestore.rules; esto solo ordena la pantalla.
+const PERFIL = {
+  cocina:  { inicio: "pendientes", vistas: ["pendientes", "mesas", "stock", "avisos", "fiados"], datos: ["insumos", "productos", "cuentas", "pendientes", "pedidos", "fiados", "config"] },
+  sala:    { inicio: "mesas", vistas: ["mesas", "productos", "fiados"], datos: ["insumos", "productos", "cuentas", "pendientes", "pedidos", "fiados", "config"] },
+  gestion: { inicio: "beneficio", vistas: ["beneficio", "caja", "fiados"], datos: ["insumos", "productos", "fiados", "caja"] },
+};
+const TITULOS = { mesas: "Mesas", pendientes: "Pendientes", stock: "Stock", avisos: "Avisos", fiados: "Fiados", productos: "Carta y stock", beneficio: "Beneficio", caja: "Caja" };
 const desplegados = new Set();
 let calc = { id: "", nombre: "", pack: "", uds: "", venta: "" };
 
@@ -49,18 +56,31 @@ const decimal = 'inputmode="decimal" pattern="\\s*[0-9]+([.,][0-9]+)?\\s*"';
 onAuthStateChanged(auth, (user) => {
   unsubs.forEach((u) => u()); unsubs = [];
   unsubCaja?.(); unsubCaja = null;
-  $("#menu").hidden = $("#salir").hidden = !user;
-  if (!user) { vista = "mesas"; cuentaId = null; menu(false); return login(); }
+  perfil = user ? USUARIOS[user.email.toLowerCase()] : null;
+  if (!PERFIL[perfil]) perfil = null;
+  cuentaId = null; vista = null; menu(false);
+  $("#salir").hidden = !user; $("#menu").hidden = !perfil;
+  if (!user) return login();
+  if (!perfil) {
+    $("#titulo").textContent = "Piscina de Albendea";
+    $("#main").innerHTML = `<p class="card">El correo <b>${esc(user.email)}</b> no tiene ningún perfil (cocina, sala o gestión). Añádelo en <code>USUARIOS</code>, en firebase-config.js.</p>`;
+    return;
+  }
+  vista = PERFIL[perfil].inicio;
+  $("#nav").innerHTML = PERFIL[perfil].vistas.map((v) => `<button data-v="${v}">${TITULOS[v]}${v === "pendientes" ? ' <b id="npend"></b>' : v === "avisos" ? ' <b id="navisos"></b>' : ""}</button>`).join("");
   const escuchar = (ref, fn) => unsubs.push(onSnapshot(ref, fn, () => toast("Sin permiso: revisa las reglas y tu correo.")));
   const col = (k, ref) => escuchar(ref, (s) => { S[k] = s.docs.map((d) => ({ id: d.id, ...d.data() })); pintar(); });
-  col("insumos", collection(db, "insumos"));
-  col("productos", collection(db, "productos"));
-  col("cuentas", query(collection(db, "cuentas"), where("estado", "==", "abierta")));
-  col("pendientes", query(collection(db, "pedidos"), where("estado", "==", "pendiente")));
-  col("pedidos", query(collection(db, "pedidos"), where("abierta", "==", true)));
-  col("fiados", collection(db, "fiados"));
-  escuchar(doc(db, "config", "general"), (s) => { S.mesas = s.data()?.mesas ?? 8; pintar(); });
-  verDia(hoy());
+  const fuentes = {
+    insumos: () => col("insumos", collection(db, "insumos")),
+    productos: () => col("productos", collection(db, "productos")),
+    cuentas: () => col("cuentas", query(collection(db, "cuentas"), where("estado", "==", "abierta"))),
+    pendientes: () => col("pendientes", query(collection(db, "pedidos"), where("estado", "==", "pendiente"))),
+    pedidos: () => col("pedidos", query(collection(db, "pedidos"), where("abierta", "==", true))),
+    fiados: () => col("fiados", collection(db, "fiados")),
+    config: () => escuchar(doc(db, "config", "general"), (s) => { S.mesas = s.data()?.mesas ?? 8; pintar(); }),
+    caja: () => verDia(hoy()),
+  };
+  PERFIL[perfil].datos.forEach((k) => fuentes[k]());
   pintar();
 });
 function verDia(f) {
@@ -75,17 +95,18 @@ function login() {
 
 /* ---------- Vistas ---------- */
 function pintar() {
-  if (!auth.currentUser) return;
+  if (!auth.currentUser || !perfil || !vista) return;
   // No repintar mientras se escribe en la calculadora (cerraría el teclado).
-  if (document.activeElement?.matches("#calc input, input.min")) return;
+  if (document.activeElement?.matches("#calc input")) return;
   const avisos = bajos().length;
-  $("#npend").textContent = S.pendientes.length || "";
-  $("#navisos").textContent = avisos || "";
-  $("#punto").hidden = !(S.pendientes.length || avisos);
-  $("#titulo").textContent = vista === "mesas" ? "Piscina de Albendea" : document.querySelector(`#nav [data-v="${vista}"]`).firstChild.textContent.trim();
+  if ($("#npend")) $("#npend").textContent = S.pendientes.length || "";
+  if ($("#navisos")) $("#navisos").textContent = avisos || "";
+  $("#punto").hidden = !(perfil === "cocina" && (S.pendientes.length || avisos));
+  $("#titulo").textContent = vista === "mesas" ? "Piscina de Albendea" : TITULOS[vista];
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === vista));
   const c = S.cuentas.find((x) => x.id === cuentaId);
-  $("#main").innerHTML = c ? vCuenta(c) : { mesas: vMesas, pendientes: vPendientes, fiados: vFiados, productos: vProductos, avisos: vAvisos, beneficio: vBeneficio, caja: vCaja }[vista]();
+  const vistas = { mesas: vMesas, pendientes: vPendientes, stock: vStock, fiados: vFiados, productos: vProductos, avisos: vAvisos, beneficio: vBeneficio, caja: vCaja };
+  $("#main").innerHTML = c ? vCuenta(c) : vistas[vista]();
 }
 function tarjetaCuenta(c) {
   const esperando = S.pendientes.filter((p) => p.cuentaId === c.id);
@@ -100,7 +121,7 @@ function vMesas() {
     h += cs.length ? cs.map(tarjetaCuenta).join("") : `<button data-a="ocupar" data-n="${n}"><b>Mesa ${n}</b><small>Libre</small></button>`;
   }
   const otras = S.cuentas.filter((c) => !c.mesa || c.mesa > S.mesas);
-  return h + `</div><h2>Otras cuentas</h2><div class="grid">${otras.map(tarjetaCuenta).join("")}<button data-a="barra">+ Cuenta en barra</button></div><p><button data-a="mesas">Cambiar número de mesas</button></p>`;
+  return h + `</div><h2>Otras cuentas</h2><div class="grid">${otras.map(tarjetaCuenta).join("")}<button data-a="barra">+ Cuenta en barra</button></div>${perfil === "cocina" ? "" : '<p><button data-a="mesas">Cambiar número de mesas</button></p>'}`;
 }
 const textoLineas = (p) => p.lineas.map((l) => `${l.cant} × ${esc(l.nombre)}`).join(", ");
 function vPendientes() {
@@ -120,7 +141,7 @@ function vCuenta(c) {
 }
 function vFiados() {
   const fs = S.fiados.filter((f) => f.saldo > 0).sort((a, b) => b.saldo - a.saldo);
-  return `<h2>Pendiente de cobro: ${eur(fs.reduce((s, f) => s + f.saldo, 0))}</h2>` + fs.map((f) => `<div class="card row"><span>${esc(f.nombre)}<small>Debe ${eur(f.saldo)}</small></span><button data-a="pagar" data-id="${esc(f.id)}">Cobrar</button></div>`).join("");
+  return `<h2>Pendiente de cobro: ${eur(fs.reduce((s, f) => s + f.saldo, 0))}</h2>` + fs.map((f) => `<div class="card row"><span>${esc(f.nombre)}<small>Debe ${eur(f.saldo)}</small></span>${perfil === "cocina" ? "" : `<button data-a="pagar" data-id="${esc(f.id)}">Cobrar</button>`}</div>`).join("") || "<p>No hay fiados pendientes.</p>";
 }
 function vProductos() {
   const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
@@ -128,18 +149,14 @@ function vProductos() {
   const almacen = [...S.insumos].sort(porNombre).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small class="${i.stock <= i.minimo ? "bad" : ""}">${+i.stock.toFixed(2)} ${esc(i.unidad)}${i.stock <= i.minimo ? " · reponer" : ""}</small></span><button data-a="compra" data-id="${i.id}">Compra</button><button data-a="insumo" data-id="${i.id}">Editar</button></div>`).join("");
   return `<div class="row"><h2>Carta</h2><button class="p" data-a="producto">+ Producto</button></div>${carta}<div class="row"><h2>Almacén</h2><button class="p" data-a="insumo">+ Artículo</button></div>${almacen}${botonEjemplos()}`;
 }
-function vAvisos() {
-  const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
-  const cantidad = (i) => `${+i.stock.toFixed(2)} ${esc(i.unidad)}`;
-  const alertas = bajos().sort(porNombre).map((i) => `<div class="card alerta row"><span><b>${esc(i.nombre)}</b><small>Quedan ${cantidad(i)} · aviso en ${i.minimo}</small></span><button data-a="compra" data-id="${i.id}">Compra</button></div>`).join("");
-  const limites = [...S.insumos].sort(porNombre).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small>Hay ${cantidad(i)}</small></span><input class="min" data-id="${i.id}" value="${i.minimo}" inputmode="decimal" aria-label="Avisar cuando queden (${esc(i.unidad)}) de ${esc(i.nombre)}"><small>${esc(i.unidad)}</small></div>`).join("");
-  return `<h2>Stock bajo</h2>${alertas || "<p>No hay avisos.</p>"}<h2>Avisar cuando queden…</h2>${limites || "<p>Primero añade artículos en Productos > Almacén.</p>"}`;
+// Stock y avisos de cocina: solo lectura. Los límites se cambian en Carta y stock > Editar artículo (sala).
+const cantidad = (i) => `${+i.stock.toFixed(2)} ${esc(i.unidad)}`;
+const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
+function vStock() {
+  return "<h2>Stock</h2>" + ([...S.insumos].filter((i) => !(i.retirado && !enUso(i.id))).sort(porNombre).map((i) => `<div class="card row"><span>${esc(i.nombre)}<small class="${i.stock <= i.minimo ? "bad" : ""}">Quedan ${cantidad(i)}${i.stock <= i.minimo ? " · reponer" : ""}</small></span></div>`).join("") || "<p>No hay artículos en el almacén.</p>");
 }
-function guardarMinimo(input) {
-  const v = num(input.value);
-  if (!input.value.trim() || !(v >= 0)) { toast("Escribe un número"); return pintar(); }
-  guardar(setDoc(doc(db, "insumos", input.dataset.id), { minimo: v }, { merge: true }));
-  toast("Aviso guardado");
+function vAvisos() {
+  return "<h2>Stock bajo</h2>" + (bajos().sort(porNombre).map((i) => `<div class="card alerta"><b>${esc(i.nombre)}</b><small>Quedan ${cantidad(i)} · aviso en ${i.minimo} ${esc(i.unidad)}</small></div>`).join("") || "<p>No hay avisos.</p>");
 }
 function listaMargenes() {
   return "<h2>Margen de cada producto</h2>" + [...S.productos].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((p) => {
@@ -328,7 +345,7 @@ function borrarProducto(p) {
   $("#dlg").close(); guardar(b.commit());
 }
 
-/* ---------- Zona privada y puesta a cero ---------- */
+/* ---------- Puesta a cero ---------- */
 // Comprueba la contraseña del usuario conectado (necesita internet).
 async function comprobarClave(clave) {
   const u = auth.currentUser;
@@ -347,12 +364,6 @@ function ir(destino) {
   if (destino === "caja") verDia(hoy());
   document.activeElement?.blur();
   pintar();
-}
-function pedirClave(destino) {
-  formulario("Zona privada", campoClave, ({ clave }) => {
-    comprobarClave(clave).then((ok) => { if (ok) { $("#dlg").close(); ir(destino); } });
-    return false;
-  });
 }
 function ponerACero() {
   formulario("Poner a cero", `<p class="bad">No se puede deshacer. Cerrad la app en el otro dispositivo.</p><label>Qué quieres borrar<select name="que" required><option value="">— elige —</option><option value="ventas">Ventas, cuentas, pedidos y fiados</option><option value="todo">Todo, incluidos productos y stock</option></select></label>${campoClave}`, ({ que, clave }, form) => {
@@ -380,10 +391,6 @@ function ponerACero() {
     return false;
   });
 }
-// Si se apaga la pantalla o se cambia de app, la zona privada se vuelve a bloquear.
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden && PRIVADAS.includes(vista)) { $("#dlg").close(); ir("mesas"); }
-});
 $("#main").addEventListener("toggle", (e) => { const d = e.target; if (d.dataset.id) d.open ? desplegados.add(d.dataset.id) : desplegados.delete(d.dataset.id); }, true);
 
 /* ---------- Eventos ---------- */
@@ -399,8 +406,7 @@ $("#nav").onclick = (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   menu(false);
-  if (PRIVADAS.includes(b.dataset.v)) pedirClave(b.dataset.v);
-  else ir(b.dataset.v);
+  ir(b.dataset.v);
 };
 $("#main").oninput = (e) => {
   if (!e.target.closest("#calc") || !e.target.name) return;
@@ -408,8 +414,7 @@ $("#main").oninput = (e) => {
   $("#res").innerHTML = resultado();
 };
 $("#main").addEventListener("submit", (e) => { if (e.target.id === "calc") { e.preventDefault(); guardarCalc(); } });
-$("#main").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input.min")) e.target.blur(); });
-$("#main").onchange = (e) => { if (e.target.matches("input.min")) return guardarMinimo(e.target); if (e.target.id === "cprod") elegirCalc(e.target.value); if (e.target.id === "dia" && e.target.value) verDia(e.target.value); };
+$("#main").onchange = (e) => { if (e.target.id === "cprod") elegirCalc(e.target.value); if (e.target.id === "dia" && e.target.value) verDia(e.target.value); };
 $("#main").onclick = (e) => {
   const b = e.target.closest("[data-a]");
   if (!b) return;
