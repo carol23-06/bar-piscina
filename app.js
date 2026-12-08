@@ -36,7 +36,7 @@ const mins = (t) => Math.max(0, Math.floor((Date.now() - t) / 60000));
 function hoy() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
 const nuevo = (col) => doc(collection(db, col));
 // Categorías: las de siempre van primero y en este orden; las que invente la gente, después; "Otros", al final.
-const CATS_BASE = ["Bebidas", "Cervezas", "Refrescos", "Helados", "Comida", "Bocadillos", "Postres", "Otros"];
+const CATS_BASE = ["Cervezas y vinos", "Refrescos", "Helados y postres", "Bocadillos y tostas", "Raciones", "Hamburguesas", "Bebidas alcohólicas", "Otros"];
 const catDe = (p) => (p.categoria || "").trim() || "Otros";
 const rangoCat = (c) => (c === "Otros" ? 999 : CATS_BASE.includes(c) ? CATS_BASE.indexOf(c) : 100);
 const ordenCats = (l) => [...new Set(l)].sort((a, b) => rangoCat(a) - rangoCat(b) || a.localeCompare(b));
