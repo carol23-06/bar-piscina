@@ -3,9 +3,9 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // CAMBIA estos correos por los de las tres cuentas (en minúsculas).
     // Tienen que ser los mismos que en USUARIOS, en firebase-config.js.
-    function esCocina()  { return request.auth != null && request.auth.token.email in ['cllandrescrespo@gmail.com']; }
-    function esSala()    { return request.auth != null && request.auth.token.email in ['karol.llandres@gmail.com']; }
-    function esGestion() { return request.auth != null && request.auth.token.email in ['carolina.llandrescrespo5@gmail.com']; }
+    function esCocina()  { return request.auth != null && request.auth.token.email in ['cocina@gmail.com']; }
+    function esSala()    { return request.auth != null && request.auth.token.email in ['mesas@gmail.com']; }
+    function esGestion() { return request.auth != null && request.auth.token.email in ['gestion@gmail.com']; }
     // Cocina puede abrir las mesas y cobrar si hace falta (mismos permisos que sala en cuentas y pedidos).
     function mesas()     { return esSala() || esCocina(); }
     function personal()  { return esCocina() || esSala() || esGestion(); }
