@@ -21,8 +21,10 @@ service cloud.firestore {
     match /productos/{id} {
       allow read: if true;
       allow write: if esSala() || esGestion();
+      // Cualquier dispositivo deja al día "agotado", los alérgenos y los ingredientes (la carta de clientes no puede leer el almacén).
+      allow update: if esCocina() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['agotado', 'alergenos', 'ingredientes']);
     }
-    // Lista de compras: sala y cocina apuntan lo que falta; gestión lo registra.
+    // Lista de compras: sala y cocina apuntan lo que falta; gestión hace la compra (queda "en proceso") y la recibe.
     match /compras/{id} {
       allow read: if personal();
       allow write: if personal();
