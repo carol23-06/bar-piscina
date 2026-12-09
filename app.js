@@ -452,10 +452,10 @@ function tarjetaProd(p, tipo) {
   // Bebidas: sin ingredientes. Cantidad de producto solo si no es "1 unidad" (ml de ron, g de café…).
   if (tipo === "bebida") {
     const campos = lin.filter(({ r, i }) => !(i.unidad === "ud" && r.cant === 1)).map(({ r, i }) => `<div class="row ing"><span>${lin.length > 1 ? esc(i.nombre) : "Cantidad que lleva cada unidad"}</span><input data-ing="${esc(r.insumoId)}" value="${esc(valorCant(p, r))}" ${decimal} aria-label="Cantidad de ${esc(i.nombre)} en ${esc(p.nombre)}"><small class="u">${esc(i.unidad)}</small></div>`).join("");
-    return `<form class="card edprod" data-id="${esc(p.id)}"><b>${esc(p.nombre)}</b><div class="res">${resultadoProd(p)}</div>${campos}<label>Precio de venta (€)<input name="venta" value="${esc(valorVenta(p))}" ${decimal} required></label><p><button class="p">Guardar</button></p></form>`;
+    return `<form class="card edprod" data-id="${esc(p.id)}"><b>${esc(p.nombre)}</b><div class="res">${resultadoProd(p)}</div>${campos}<label>Precio de venta (€)<input name="venta" value="${esc(valorVenta(p))}" ${decimal} required></label><p class="row"><button class="p">Guardar</button><button type="button" data-a="renombrar" data-id="${esc(p.id)}">Cambiar nombre</button><button type="button" class="d" data-a="borrarprod" data-id="${esc(p.id)}">Eliminar</button></p></form>`;
   }
   const ings = lin.map(({ r, i }) => `<div class="row ing"><span>${esc(i.nombre)}</span><input data-ing="${esc(r.insumoId)}" value="${esc(valorCant(p, r))}" ${decimal} aria-label="Cantidad de ${esc(i.nombre)} en ${esc(p.nombre)}"><small class="u">${esc(i.unidad)}</small></div>`).join("");
-  return `<form class="card edprod" data-id="${esc(p.id)}"><b>${esc(p.nombre)}</b>${lin.length ? `<details data-id="edi-${esc(p.id)}" open><summary>Ingredientes por unidad (cantidad que lleva)</summary>${ings}</details>` : '<small class="warn">Sin ingredientes en el almacén.</small>'}<label>Precio de venta (€)<input name="venta" value="${esc(valorVenta(p))}" ${decimal} required></label><div class="res">${resultadoProd(p)}</div><p><button class="p">Guardar</button></p></form>`;
+  return `<form class="card edprod" data-id="${esc(p.id)}"><b>${esc(p.nombre)}</b>${lin.length ? `<details data-id="edi-${esc(p.id)}" open><summary>Ingredientes por unidad (cantidad que lleva)</summary>${ings}</details>` : '<small class="warn">Sin ingredientes en el almacén.</small>'}<label>Precio de venta (€)<input name="venta" value="${esc(valorVenta(p))}" ${decimal} required></label><div class="res">${resultadoProd(p)}</div><p class="row"><button class="p">Guardar</button><button type="button" data-a="renombrar" data-id="${esc(p.id)}">Cambiar nombre</button><button type="button" class="d" data-a="borrarprod" data-id="${esc(p.id)}">Eliminar</button></p></form>`;
 }
 function vCarta(tipo) {
   const lista = S.productos.filter((p) => tipoDe(p) === tipo);
@@ -514,6 +514,36 @@ function vCaja() {
 }
 
 /* ---------- Acciones ---------- */
+// Cambia el nombre del producto (y el del artículo del almacén si es solo suyo y se llamaba igual).
+function renombrarProd(p) {
+  if (!p) return;
+  formulario("Cambiar nombre", campo("nombre", "Nombre", p.nombre, 'maxlength="60"'), (v) => {
+    const nombre = v.nombre.trim();
+    if (!nombre) { toast("Escribe un nombre"); return false; }
+    if (nombre === p.nombre) return;
+    const b = writeBatch(db);
+    b.update(doc(db, "productos", p.id), { nombre });
+    insumosDe(p).filter((i) => i.nombre === p.nombre && !enUso(i.id, p.id)).forEach((i) => {
+      b.update(doc(db, "insumos", i.id), { nombre });
+      const c = compraDe(i.id); if (c) b.update(doc(db, "compras", c.id), { nombre });
+    });
+    guardar(b.commit()); toast("Nombre cambiado");
+  });
+}
+// Borra el producto de la carta y del almacén (solo los artículos que no usa ningún otro producto), con sus compras.
+function borrarProd(p) {
+  if (!p) return;
+  const solos = insumosDe(p).filter((i) => !enUso(i.id, p.id));
+  if (!confirm(`¿Eliminar "${p.nombre}"?\n\nDesaparece de la carta${solos.length ? ` y del almacén (${solos.map((i) => i.nombre).join(", ")})` : ""}. No se puede deshacer.`)) return;
+  const b = writeBatch(db);
+  b.delete(doc(db, "productos", p.id));
+  solos.forEach((i) => {
+    b.delete(doc(db, "insumos", i.id));
+    const c = compraDe(i.id);
+    if (c) { b.delete(doc(db, "compras", c.id)); if (c.gastoId) b.delete(doc(db, "movimientos", c.gastoId)); }
+  });
+  guardar(b.commit()); toast("Eliminado");
+}
 function abrirCuenta(nombre, mesa) {
   const ref = nuevo("cuentas");
   cuentaId = ref.id; borrador = {};
@@ -659,10 +689,10 @@ function ponerACero() {
         // Reconecta para que la base de datos use la sesión recién comprobada.
         await disableNetwork(db);
         await enableNetwork(db);
-        // ventas: borra ventas, gastos de compras, cuentas, pedidos y fiados. almacen: unidades a 0 y sin compras por hacer ni en proceso.
+        // ventas: borra ventas, gastos de compras, cuentas, pedidos, fiados y compras (por hacer y en proceso). almacen: unidades a 0 y sin compras por hacer ni en proceso.
         const ops = [];
         if (que === "ventas") {
-          const refs = (await Promise.all(["movimientos", "pedidos", "cuentas", "fiados"].map((c) => getDocsFromServer(collection(db, c))))).flatMap((s) => s.docs.map((d) => d.ref));
+          const refs = (await Promise.all(["movimientos", "pedidos", "cuentas", "fiados", "compras"].map((c) => getDocsFromServer(collection(db, c))))).flatMap((s) => s.docs.map((d) => d.ref));
           refs.forEach((r) => ops.push((b) => b.delete(r)));
         } else {
           const [ins, com] = await Promise.all(["insumos", "compras"].map((c) => getDocsFromServer(collection(db, c))));
@@ -757,6 +787,8 @@ $("#main").onclick = (e) => {
     comprar: () => pedirCompra(por(S.insumos)),
     comprarprod: () => comprarProducto(por(S.productos)),
     quitarcompra: () => guardar(deleteDoc(doc(db, "compras", id))),
+    renombrar: () => renombrarProd(por(S.productos)),
+    borrarprod: () => borrarProd(por(S.productos)),
     reset: ponerACero,
   };
   acciones[a]?.();
