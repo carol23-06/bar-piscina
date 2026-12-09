@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/fireba
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, deleteDoc, increment, getDocsFromServer, disableNetwork, enableNetwork } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 import { firebaseConfig, USUARIOS } from "./firebase-config.js";
-import { INSUMOS_INICIALES, PRODUCTOS_INICIALES } from "./datos-iniciales.js";
+import { INSUMOS_INICIALES, PRODUCTOS_INICIALES, BEBIDAS_INSUMOS_INICIALES, BEBIDAS_PRODUCTOS_INICIALES } from "./datos-iniciales.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -22,9 +22,7 @@ const PERFIL = {
 };
 const TITULOS = { mesas: "Mesas", pendientes: "Pendientes", stock: "Stock y avisos", fiados: "Fiados", productos: "Carta", bebidas: "Bebidas", comidas: "Comidas", tapas: "Tapas", almacen: "Almacén", compras: "Compras", caja: "Caja" };
 const desplegados = new Set();
-const calcVacio = () => ({ id: "", nombre: "", pack: "", uds: "", venta: "", categoria: "Otros", categoriaNueva: "", alergenos: [], alergTocado: false });
-let calc = calcVacio();
-// Comidas y tapas: en Gestión solo se cambian las cantidades de cada ingrediente (comidas) y el precio. Aquí se guardan los cambios sin guardar de cada tarjeta.
+// Comidas y bebidas: en Gestión solo se cambia el precio de venta y las cantidades que lleva cada unidad. Aquí se guardan los cambios sin guardar de cada tarjeta.
 const ed = {};
 
 const $ = (s) => document.querySelector(s);
@@ -45,7 +43,7 @@ const nuevo = (col) => doc(collection(db, col));
 // Las de siempre van primero y en este orden; las que invente la gente, después; "Otros", al final.
 const TIPOS = { bebida: "Bebidas", comida: "Comidas", tapa: "Tapas" };
 const CATS = {
-  bebida: ["Cervezas y vinos", "Refrescos", "Zumos", "Bebidas alcohólicas", "Cafés e infusiones", "Otros"],
+  bebida: ["Cervezas y vinos", "Refrescos", "Zumos", "Bebidas alcohólicas", "Cafés y leche", "Otros"],
   comida: ["Raciones", "Bocadillos y sándwiches", "Hamburguesas", "Tostas", "Helados y postres", "Otros"],
   tapa: ["Tapas frías", "Tapas calientes", "Otros"],
 };
@@ -81,8 +79,6 @@ const agrupar = (lista, fila) => {
 };
 // Coste de un producto. "sin" = ingredientes que el cliente no quiere (no se gastan ni cuestan).
 const costeProd = (p, sin = []) => Math.round((p.receta || []).filter((r) => !sin.includes(r.insumoId)).reduce((s, r) => s + r.cant * (S.insumos.find((i) => i.id === r.insumoId)?.coste || 0), 0));
-const marcar = (l, t) => (t.checked ? [...new Set([...l, t.value])] : l.filter((x) => x !== t.value));
-const bloqueAlergenos = (sel, id) => `<details data-id="${id}" ${desplegados.has(id) ? "open" : ""}><summary>Alérgenos (se rellenan solos por el nombre; ajústalos si hace falta)</summary>${ALERGENOS.map((a) => `<label class="check"><input type="checkbox" name="alerg" value="${a}" ${sel.includes(a) ? "checked" : ""}> ${a}</label>`).join("")}</details>`;
 
 /* ---------- Alérgenos automáticos ---------- */
 // Cada artículo del almacén lleva sus alérgenos; los de un producto son los de sus ingredientes (los que lleva de verdad).
@@ -136,6 +132,7 @@ const packDe = (i) => { const uds = i.packUds > 0 ? i.packUds : 1; return { uds,
 const sumaUds = (n, u) => `${+Number(n).toFixed(2)} ${u}`;
 // Desplegable con los ingredientes de un producto (solo se muestra si lleva más de uno, o siempre con cantidades en gestión).
 const detalleIng = (p, conCant) => {
+  if (tipoDe(p) === "bebida") return ""; // las bebidas no enseñan ingredientes
   const l = (p.receta || []).filter((r) => r.cant > 0).map((r) => ({ r, i: S.insumos.find((x) => x.id === r.insumoId) })).filter((x) => x.i);
   if (!l.length || (!conCant && l.length < 2)) return "";
   return `<details data-id="ing-${p.id}" ${desplegados.has("ing-" + p.id) ? "open" : ""}><summary>Ingredientes</summary><ul>${l.map(({ r, i }) => `<li>${esc(i.nombre)}${conCant ? ` · ${+r.cant.toFixed(2)} ${esc(i.unidad)}` : ""}</li>`).join("")}</ul></details>`;
@@ -204,7 +201,7 @@ function login() {
 function pintar() {
   if (!auth.currentUser || !perfil || !vista) return;
   // No repintar mientras se escribe en la calculadora (cerraría el teclado).
-  if (document.activeElement?.matches("#calc input, #calc select, .edprod input")) return;
+  if (document.activeElement?.matches(".edprod input")) return;
   const avisos = bajos().length;
   if ($("#npend")) $("#npend").textContent = S.pendientes.length || "";
   if ($("#navisos")) $("#navisos").textContent = avisos || "";
@@ -300,6 +297,8 @@ function vPendientes() {
 // Unidades que se pueden pedir aún de un producto según el almacén (menos lo ya elegido en el borrador).
 // Infinity = el producto no gasta ningún artículo del almacén, así que no tiene límite.
 const EPS = 1e-9;
+// Las tapas solo las ve y las pide cocina; en sala (caja) no aparecen. No llevan precio de venta.
+const visibleEnMesas = (p) => perfil === "cocina" || tipoDe(p) !== "tapa";
 function usoBorrador() {
   const t = {};
   Object.entries(borrador).forEach(([id, n]) => {
@@ -330,11 +329,11 @@ function vCuenta(c) {
     const comp = (p.receta || []).filter((r) => r.cant > 0).length > 1;
     const libres = disponibles(p, uso), agot = disponibles(p) === 0;
     const estado = agot ? `<b class="bad">Falta ${faltantes(p).map(esc).join(", ") || "stock"}</b>` : comp ? (libres === 0 ? '<b class="bad">No quedan más</b>' : "") : libres === Infinity ? "" : libres === 0 ? '<b class="bad">No quedan más</b>' : `Quedan ${libres}`;
-    const info = `${eur(p.precio)}${estado ? " · " + estado : ""}`;
+    const info = `${tipoDe(p) === "tapa" ? "Sin cargo" : eur(p.precio)}${estado ? " · " + estado : ""}`;
     const n = borrador[p.id] || 0;
     return `<div class="card row ${agot ? "agotado" : ""}"><span>${esc(p.nombre)}<small>${info}</small>${detalleIng(p)}</span><button data-a="menos" data-k="${p.id}" ${n ? "" : "disabled"}>−</button><output>${n}</output><button data-a="mas" data-k="${p.id}" ${libres < 1 ? "disabled" : ""}>+</button></div>`;
   };
-  const pedido = `<h2>Nuevo pedido</h2>${agrupar(S.productos, fila) || "<p>Primero dad de alta productos.</p>"}<button class="p" data-a="enviar">Apuntar pedido</button>`;
+  const pedido = `<h2>Nuevo pedido</h2>${agrupar(S.productos.filter(visibleEnMesas), fila) || "<p>Primero dad de alta productos.</p>"}<button class="p" data-a="enviar">Apuntar pedido</button>`;
   return `${aviso}<div class="row"><button data-a="volver">← Volver</button><b>${esc(c.nombre)} · ${eur(c.total)}</b>${boton}</div>${lista}${pedido}`;
 }
 function vFiados() {
@@ -361,17 +360,17 @@ function comprarProducto(p) {
 }
 // Sala solo consulta la carta: productos con sus ingredientes en un desplegable. El almacén y los alérgenos se editan en Gestión.
 function vProductos() {
-  return "<h2>Carta</h2>" + (agrupar(S.productos, (p) => `<div class="card row ${disponibles(p) === 0 ? "agotado" : ""}"><span>${esc(p.nombre)}${disponibles(p) === 0 ? ' <b class="bad">Agotado</b>' : ""}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}${detalleIng(p)}</span><b>${eur(p.precio)}</b>${botonComprarProducto(p)}</div>`) || "<p>Todavía no hay productos.</p>");
+  return "<h2>Carta</h2>" + (agrupar(S.productos.filter(visibleEnMesas), (p) => `<div class="card row ${disponibles(p) === 0 ? "agotado" : ""}"><span>${esc(p.nombre)}${disponibles(p) === 0 ? ' <b class="bad">Agotado</b>' : ""}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}${detalleIng(p)}</span><b>${eur(p.precio)}</b>${botonComprarProducto(p)}</div>`) || "<p>Todavía no hay productos.</p>");
 }
 // Almacén (solo gestión): bebidas y comidas, cada una por categorías. Cada artículo es un paquete que se compra: unidades y precio.
 function vAlmacen() {
   const fila = (i) => {
     const pk = packDe(i), c = compraDe(i.id), proceso = c?.estado === "enproceso", bajo = i.stock <= i.minimo && !proceso;
-    const accion = proceso ? `<button class="p" data-a="recibida" data-id="${esc(i.id)}">Compra recibida</button>` : `<button data-a="realizar" data-id="${esc(i.id)}">Realizar compra · ${eur(pk.precio)}</button>`;
+    const accion = proceso ? `<button class="p" data-a="recibida" data-id="${esc(i.id)}">Compra recibida</button>` : `<button data-a="realizar" data-id="${esc(i.id)}">Realizar compra</button>`;
     const al = alergDe(i);
-    return `<div class="card row"><span>${esc(i.nombre)}<small class="${bajo ? "bad" : ""}">Quedan ${cantidad(i)}${bajo ? " · reponer" : ""}</small><small>Paquete: ${sumaUds(pk.uds, esc(i.unidad))} por ${eur(pk.precio)} · coste ${(pk.precio / pk.uds / 100).toLocaleString("es-ES", { maximumFractionDigits: 4 })} € por ${esc(i.unidad)} · aviso en ${i.minimo}</small>${proceso ? `<small class="warn">Compra en proceso: llegan ${sumaUds(c.uds ?? pk.uds, esc(i.unidad))}</small>` : ""}${al.length ? `<small>Alérgenos: ${esc(al.join(", "))}</small>` : ""}</span>${accion}<button data-a="insumo" data-id="${esc(i.id)}">Editar</button></div>`;
+    return `<div class="card row"><span>${esc(i.nombre)}<small class="${bajo ? "bad" : ""}">Quedan ${cantidad(i)}${bajo ? " · reponer" : ""}</small><small>Paquete: ${sumaUds(pk.uds, esc(i.unidad))} por ${eur(pk.precio)} · coste ${(pk.precio / pk.uds / 100).toLocaleString("es-ES", { maximumFractionDigits: 4 })} € por ${esc(i.unidad)} · aviso en ${i.minimo}</small>${proceso ? `<small class="warn">Compra en proceso: ${c.packs > 1 ? c.packs + " paquetes · " : ""}llegan ${sumaUds(c.uds ?? pk.uds, esc(i.unidad))}</small>` : ""}${al.length ? `<small>Alérgenos: ${esc(al.join(", "))}</small>` : ""}</span>${accion}<button data-a="insumo" data-id="${esc(i.id)}">Editar</button></div>`;
   };
-  return `<div class="row"><h2>Almacén</h2><button class="p" data-a="insumo">+ Artículo</button></div><small>Bebidas y comidas con su stock. Cada artículo se compra por paquetes: <b>Realizar compra</b> gasta el precio del paquete y lo deja <b>En proceso</b>; al marcar <b>Compra recibida</b> se suman sus unidades al stock. Lo que se usa en varias comidas sale en cada una. Precio y unidades del paquete se cambian en <b>Editar</b>.</small>${agruparInsumos(S.insumos, fila, { pre: "alm" }) || "<p>No hay artículos en el almacén.</p>"}${botonEjemplos()}`;
+  return `<h2>Almacén</h2><small>Bebidas y comidas con su stock. En <b>Editar</b> solo se cambian el precio del paquete, las unidades que trae y cuándo avisar. <b>Realizar compra</b> te deja elegir cuántos paquetes compras y calcula el coste; queda <b>En proceso</b> hasta que marques <b>Compra recibida</b> y entonces se suman al stock. Lo que se usa en varias comidas sale en cada una.</small>${agruparInsumos(S.insumos, fila, { pre: "alm" }) || "<p>No hay artículos en el almacén.</p>"}`;
 }
 // Stock y avisos de cocina, en una sola pantalla y solo lectura, por bebidas y comidas y sus categorías. Los límites se cambian en Gestión > Almacén > Editar.
 const cantidad = (i) => `${+i.stock.toFixed(2)} ${esc(i.unidad)}`;
@@ -386,69 +385,33 @@ function vStock() {
   const todo = agruparInsumos(S.insumos.filter((i) => !(i.retirado && !enUso(i.id))), fila, { pre: "st" }) || "<p>No hay artículos en el almacén.</p>";
   return `<h2>Avisos de stock bajo</h2>${avisos}${enCamino}<h2>Todo el stock</h2>${todo}`;
 }
-const esSencillo = (p) => p.receta?.length === 1 && p.receta[0].cant === 1 && S.insumos.some((i) => i.id === p.receta[0].insumoId);
-function listaMargenes(tipo) {
-  const lista = S.productos.filter((p) => tipoDe(p) === tipo);
-  return `<h2>Margen de cada bebida</h2>` + (chipsCat(lista, tipo) + porCategorias(lista, (p) => {
-    const c = costeProd(p), m = p.precio - c;
-    const i = esSencillo(p) ? S.insumos.find((x) => x.id === p.receta[0].insumoId) : null, pk = i && packDe(i);
-    const paquete = pk ? `<small>Paquete de ${pk.uds}: cuesta ${eur(pk.precio)} · vendido entero ${eur(p.precio * pk.uds)} · beneficio ${eur(p.precio * pk.uds - pk.precio)}</small>` : "";
-    return `<div class="card row"><span>${esc(p.nombre)}<small>Precio ${eur(p.precio)} · coste ${eur(c)}</small><span class="${m > 0 ? "good" : "bad"}">Margen ${eur(m)} (${p.precio ? Math.round((m / p.precio) * 100) : 0} %)</span>${paquete}${detalleIng(p, true)}</span><button data-a="editar" data-id="${p.id}">Editar</button><button class="d" data-a="borrar" data-id="${p.id}">Borrar</button></div>`;
-  }, tipo) || "<p>Todavía no hay nada.</p>");
-}
-// Bebidas que se venden tal cual se compran (gastan 1 unidad de un artículo).
-const sencillos = () => S.productos.filter((p) => tipoDe(p) === "bebida" && esSencillo(p));
-function resultado() {
-  const pack = num(calc.pack), uds = num(calc.uds), venta = num(calc.venta);
-  if (!(calc.pack && calc.venta && pack >= 0 && uds > 0 && venta >= 0)) return "<p>Rellena los tres números para ver el beneficio.</p>";
-  const coste = pack / uds, gana = venta - coste;
-  const fila = (t, v) => `<div class="row"><span>${t}</span><b class="${gana > 0 ? "good" : "bad"}">${v}</b></div>`;
-  return `<div class="row"><span>Coste por unidad</span><b>${eur(coste * 100)}</b></div>` + fila("Beneficio por unidad", eur(gana * 100)) + fila(`Beneficio vendiendo las ${esc(calc.uds)}`, eur(gana * uds * 100)) + fila("Margen sobre la venta", `${venta ? Math.round((gana / venta) * 100) : 0} %`);
-}
+// Bebidas (Gestión): como en Comidas, solo se cambia el precio de venta y la cantidad de producto que lleva cada unidad. No se enseñan ingredientes.
+// Precio del paquete, unidades que trae y aviso de stock se cambian en Almacén > Editar.
 function vBebidas() {
-  return `<h2>Calcular beneficio</h2><form id="calc" class="card">
-  <label>Producto<select id="cprod"><option value="">— Nuevo producto —</option>${sencillos().map((p) => `<option value="${p.id}" ${p.id === calc.id ? "selected" : ""}>${esc(p.nombre)}</option>`).join("")}</select></label>
-  ${campo("nombre", "Nombre", calc.nombre)}
-  ${selectorCategoria(calc.categoria, calc.categoriaNueva, "bebida")}
-  ${campo("pack", "Precio del distribuidor por todo el paquete (€)", calc.pack, decimal)}
-  ${campo("uds", "Unidades que trae el paquete", calc.uds, 'type="number" min="1" step="1"')}
-  ${campo("venta", "Precio de venta de una unidad (€)", calc.venta, decimal)}
-  ${bloqueAlergenos(calc.alergenos, "alerg-calc")}
-  <div id="res">${resultado()}</div>
-  <p><button class="p">${calc.id ? "Guardar cambios" : "Guardar como producto nuevo"}</button></p>
-  <small>${calc.id ? "Actualiza nombre, paquete (precio y unidades) y precio de venta. El stock no cambia." : "Se añade a la carta, con un paquete entero como stock inicial. Después se vuelve a comprar siempre ese mismo paquete."}</small></form>
-  <p><button data-a="nuevabebida">+ Bebida con ingredientes (caña, copa, cóctel…)</button></p>${listaMargenes("bebida")}`;
+  const lista = S.productos.filter((p) => tipoDe(p) === "bebida");
+  const faltan = bebidasFaltantes().productos.length;
+  const cargar = S.listo.productos && S.listo.insumos && faltan ? `<div class="card aviso"><b>Faltan ${faltan} bebidas de la carta inicial.</b><small>Con un toque se añaden con su categoría, precio de venta, paquete de compra y un paquete entero en el almacén (cervezas y vinos, refrescos, zumos, alcohol, cafés y leche). Lo que ya tengas no se toca. Los precios de venta, paquetes y cantidades de alcohol, café y leche son orientativos: ajústalos aquí y en Almacén.</small><button class="p" data-a="cargarbebidas">Cargar las bebidas iniciales</button></div>` : "";
+  return `${cargar}<h2>Beneficio de cada bebida</h2><small>Aquí solo se cambia el precio de venta y la cantidad de producto que lleva cada unidad (ml, g…). El precio del paquete, lo que trae y cuándo avisar se cambian en Almacén > Editar.</small>` + (chipsCat(lista, "bebida") + porCategorias(lista, (p) => tarjetaProd(p, "bebida"), "bebida") || "<p>Todavía no hay nada.</p>");
 }
-function elegirCalc(id) {
-  const p = S.productos.find((x) => x.id === id);
-  const i = p && S.insumos.find((x) => x.id === p.receta[0].insumoId);
-  const pk = i ? packDe(i) : { uds: 1, precio: 0 };
-  calc = p ? { id, nombre: p.nombre, pack: String(+(pk.precio / 100).toFixed(2)), uds: String(pk.uds), venta: (p.precio / 100).toFixed(2), categoria: catDe(p), categoriaNueva: "", alergenos: [...alergDe(i)], alergTocado: true } : calcVacio();
-  document.activeElement?.blur();
-  pintar();
+// Qué bebidas de la carta inicial faltan (por id o por nombre, para no duplicar las que ya metiste a mano).
+const normNombre = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+function bebidasFaltantes() {
+  const productos = BEBIDAS_PRODUCTOS_INICIALES.filter(([id, nombre]) => !S.productos.some((p) => p.id === id || (tipoDe(p) === "bebida" && normNombre(p.nombre) === normNombre(nombre))));
+  const usados = new Set(productos.flatMap(([, , , , , receta]) => receta.map(([i]) => i)));
+  const insumos = BEBIDAS_INSUMOS_INICIALES.filter(([id]) => usados.has(id) && !S.insumos.some((i) => i.id === id));
+  return { productos, insumos };
 }
-function guardarCalc() {
-  const uds = num(calc.uds), coste = (num(calc.pack) / uds) * 100, nombre = calc.nombre.trim();
-  if (!(nombre && uds > 0 && coste >= 0 && cent(calc.venta) >= 0)) return toast("Revisa los datos");
-  const categoria = normCat(calc.categoriaNueva, "bebida") || calc.categoria || "Otros";
-  const p = S.productos.find((x) => x.id === calc.id);
-  const b = writeBatch(db), packPrecio = Math.round(num(calc.pack) * 100);
-  // Alérgenos: los marcados; si no hay ninguno y no se han tocado, se deducen del nombre.
-  const alergenos = calc.alergenos.length || calc.alergTocado ? calc.alergenos : adivinar(nombre);
-  if (p) {
-    const i = S.insumos.find((x) => x.id === p.receta[0].insumoId);
-    b.update(doc(db, "insumos", i.id), { coste, packUds: uds, packPrecio, alergenos, ...(i.nombre === p.nombre && { nombre }) });
-    b.update(doc(db, "productos", p.id), { nombre, tipo: "bebida", precio: cent(calc.venta), categoria, alergenos });
-  } else {
-    const art = nuevo("insumos"), prod = nuevo("productos");
-    // Un producto nuevo entra con un paquete entero en el almacén (el que se acaba de comprar).
-    b.set(art, { nombre, tipo: "bebida", unidad: "ud", coste, packUds: uds, packPrecio, stock: uds, minimo: 0, alergenos });
-    b.set(prod, { nombre, tipo: "bebida", categoria, precio: cent(calc.venta), receta: [{ insumoId: art.id, cant: 1 }], alergenos });
-    // El formulario se queda en "Nuevo producto", vacío, para no pisar sin querer uno ya creado.
-    calc = calcVacio();
-  }
-  document.activeElement?.blur();
-  guardar(b.commit()); pintar(); toast(p ? "Cambios guardados" : "Producto añadido a la carta");
+function cargarBebidas() {
+  const { productos, insumos } = bebidasFaltantes();
+  if (!productos.length) return toast("Ya está todo");
+  const nuevos = insumos.map(([id, nombre, unidad, uds, precio, alergenos]) => ({ id, nombre, unidad, packUds: uds, packPrecio: Math.round(precio * 100), alergenos }));
+  const b = writeBatch(db);
+  nuevos.forEach(({ id, ...d }) => b.set(doc(db, "insumos", id), { ...d, tipo: "bebida", coste: d.packPrecio / d.packUds, stock: d.packUds, minimo: d.unidad === "ud" ? Math.ceil(d.packUds * 0.2) : +(d.packUds * 0.2).toFixed(2) }));
+  productos.forEach(([id, nombre, tipo, categoria, precio, receta]) => {
+    const r = receta.map(([insumoId, cant]) => ({ insumoId, cant })), todos = [...nuevos, ...S.insumos];
+    b.set(doc(db, "productos", id), { nombre, tipo, categoria, precio: Math.round(precio * 100), receta: r, alergenos: alergenosProd(r, todos), ingredientes: nombresIng(r, todos), agotado: false });
+  });
+  guardar(b.commit()); toast(`Añadidas ${productos.length} bebidas a la carta`);
 }
 
 /* ---------- Comidas y tapas ---------- */
@@ -459,6 +422,7 @@ const valorCant = (p, r) => ed[p.id]?.c?.[r.insumoId] ?? String(+r.cant.toFixed(
 const recetaEditada = (p) => (p.receta || []).map((r) => ({ insumoId: r.insumoId, cant: ed[p.id]?.c && r.insumoId in ed[p.id].c ? num(ed[p.id].c[r.insumoId]) : r.cant }));
 // Beneficio del producto final (no de cada ingrediente suelto): precio de venta menos lo que cuestan sus ingredientes por plato.
 function resultadoProd(p) {
+  if (tipoDe(p) === "bebida") return resultadoBebida(p);
   const venta = num(valorVenta(p)), receta = recetaEditada(p);
   if (!Number.isFinite(venta) || receta.some((r) => !Number.isFinite(r.cant))) return '<small class="bad">Revisa los números</small>';
   const coste = costeProd({ receta }) / 100, gana = venta - coste, clase = gana > 0 ? "good" : "bad";
@@ -466,27 +430,50 @@ function resultadoProd(p) {
   const al = alergenosProd(receta);
   return `<div class="row"><span>Coste de los ingredientes</span><b>${eur(coste * 100)}</b></div><div class="row"><span>Beneficio por unidad</span><b class="${clase}">${eur(gana * 100)}</b></div><div class="row"><span>Margen sobre la venta</span><b class="${clase}">${venta ? Math.round((gana / venta) * 100) : 0} %</b></div>${sinCoste}<small>Alérgenos (automático): ${al.length ? esc(al.join(", ")) : "ninguno"}</small>`;
 }
+// Bebidas: precio, coste, margen y lo que daría un paquete entero (si la bebida gasta un solo artículo).
+function resultadoBebida(p) {
+  const venta = num(valorVenta(p)), receta = recetaEditada(p);
+  if (!Number.isFinite(venta) || receta.some((r) => !Number.isFinite(r.cant))) return '<small class="bad">Revisa los números</small>';
+  const precio = Math.round(venta * 100), coste = costeProd({ receta }), m = precio - coste, clase = m > 0 ? "good" : "bad";
+  const con = receta.filter((r) => r.cant > 0), i = con.length === 1 ? S.insumos.find((x) => x.id === con[0].insumoId) : null;
+  let paquete = "";
+  if (i) {
+    const pk = packDe(i), n = pk.uds / con[0].cant, entero = Math.round(precio * n);
+    const tit = i.unidad === "ud" && con[0].cant === 1 ? `Paquete de ${+pk.uds.toFixed(2)}` : `Paquete de ${sumaUds(pk.uds, esc(i.unidad))} (salen ${+n.toFixed(1)})`;
+    paquete = `<small>${tit}: cuesta ${eur(pk.precio)} · vendido entero ${eur(entero)} · beneficio ${eur(entero - pk.precio)}</small>`;
+  }
+  const sinCoste = con.some((r) => !S.insumos.find((x) => x.id === r.insumoId)?.coste) ? '<small class="warn">Falta el precio del paquete en el Almacén: cuenta como 0 €.</small>' : "";
+  return `<small>Precio ${eur(precio)} · coste ${eur(coste)}</small><div class="${clase}">Margen ${eur(m)} (${precio ? Math.round((m / precio) * 100) : 0} %)</div>${paquete}${sinCoste}`;
+}
 function tarjetaProd(p, tipo) {
   const lin = (p.receta || []).map((r) => ({ r, i: S.insumos.find((x) => x.id === r.insumoId) })).filter((x) => x.i);
-  const ings = tipo === "comida"
-    ? lin.map(({ r, i }) => `<div class="row ing"><span>${esc(i.nombre)}</span><input data-ing="${esc(r.insumoId)}" value="${esc(valorCant(p, r))}" ${decimal} aria-label="Cantidad de ${esc(i.nombre)} en ${esc(p.nombre)}"><small class="u">${esc(i.unidad)}</small></div>`).join("")
-    : `<ul>${lin.filter(({ r }) => r.cant > 0).map(({ r, i }) => `<li>${esc(i.nombre)} · ${+r.cant.toFixed(2)} ${esc(i.unidad)}</li>`).join("")}</ul>`;
-  return `<form class="card edprod" data-id="${esc(p.id)}"><b>${esc(p.nombre)}</b>${lin.length ? `<details data-id="edi-${esc(p.id)}" ${tipo === "comida" || desplegados.has("edi-" + p.id) ? "open" : ""}><summary>Ingredientes por ${tipo === "tapa" ? "tapa" : "unidad"}${tipo === "comida" ? " (cantidad que lleva)" : ""}</summary>${ings}</details>` : '<small class="warn">Sin ingredientes en el almacén.</small>'}<label>Precio de venta (€)<input name="venta" value="${esc(valorVenta(p))}" ${decimal} required></label><div class="res">${resultadoProd(p)}</div><p><button class="p">Guardar</button></p></form>`;
+  // Tapas: no llevan precio de venta ni se editan; solo se ve lo que cuestan.
+  if (tipo === "tapa") return `<div class="card"><b>${esc(p.nombre)}</b><small>Coste por tapa: ${eur(costeProd(p))} · sin precio de venta</small>${lin.length ? `<details data-id="edi-${esc(p.id)}" ${desplegados.has("edi-" + p.id) ? "open" : ""}><summary>Ingredientes por tapa</summary><ul>${lin.filter(({ r }) => r.cant > 0).map(({ r, i }) => `<li>${esc(i.nombre)} · ${+r.cant.toFixed(2)} ${esc(i.unidad)}</li>`).join("")}</ul></details>` : '<small class="warn">Sin ingredientes en el almacén.</small>'}</div>`;
+  // Bebidas: sin ingredientes. Cantidad de producto solo si no es "1 unidad" (ml de ron, g de café…).
+  if (tipo === "bebida") {
+    const campos = lin.filter(({ r, i }) => !(i.unidad === "ud" && r.cant === 1)).map(({ r, i }) => `<div class="row ing"><span>${lin.length > 1 ? esc(i.nombre) : "Cantidad que lleva cada unidad"}</span><input data-ing="${esc(r.insumoId)}" value="${esc(valorCant(p, r))}" ${decimal} aria-label="Cantidad de ${esc(i.nombre)} en ${esc(p.nombre)}"><small class="u">${esc(i.unidad)}</small></div>`).join("");
+    return `<form class="card edprod" data-id="${esc(p.id)}"><b>${esc(p.nombre)}</b><div class="res">${resultadoProd(p)}</div>${campos}<label>Precio de venta (€)<input name="venta" value="${esc(valorVenta(p))}" ${decimal} required></label><p><button class="p">Guardar</button></p></form>`;
+  }
+  const ings = lin.map(({ r, i }) => `<div class="row ing"><span>${esc(i.nombre)}</span><input data-ing="${esc(r.insumoId)}" value="${esc(valorCant(p, r))}" ${decimal} aria-label="Cantidad de ${esc(i.nombre)} en ${esc(p.nombre)}"><small class="u">${esc(i.unidad)}</small></div>`).join("");
+  return `<form class="card edprod" data-id="${esc(p.id)}"><b>${esc(p.nombre)}</b>${lin.length ? `<details data-id="edi-${esc(p.id)}" open><summary>Ingredientes por unidad (cantidad que lleva)</summary>${ings}</details>` : '<small class="warn">Sin ingredientes en el almacén.</small>'}<label>Precio de venta (€)<input name="venta" value="${esc(valorVenta(p))}" ${decimal} required></label><div class="res">${resultadoProd(p)}</div><p><button class="p">Guardar</button></p></form>`;
 }
 function vCarta(tipo) {
   const lista = S.productos.filter((p) => tipoDe(p) === tipo);
   const faltan = PRODUCTOS_INICIALES.filter(([id]) => !S.productos.some((p) => p.id === id)).length;
   const cargar = S.listo.productos && S.listo.insumos && faltan ? `<div class="card aviso"><b>Faltan ${faltan} productos de la carta inicial (comidas y tapas).</b><small>Con un toque se añaden con su categoría, ingredientes, paquetes, un paquete de cada ingrediente en el almacén y los alérgenos. Lo que ya tengas no se toca. Los precios son orientativos: ajústalos aquí y en Almacén.</small><button class="p" data-a="cargarcarta">Cargar la carta inicial</button></div>` : "";
-  return `${cargar}<h2>Beneficio de cada ${tipo === "tapa" ? "tapa" : "comida"}</h2><small>${tipo === "tapa" ? "En las tapas solo se cambia el precio de venta." : "Cambia la cantidad de cada ingrediente que lleva una unidad y el precio de venta."} El beneficio se calcula del producto final con el coste de cada ingrediente (precio del paquete entre sus unidades). Los alérgenos se rellenan solos.</small>` + (chipsCat(lista, tipo) + porCategorias(lista, (p) => tarjetaProd(p, tipo), tipo) || "<p>Todavía no hay nada.</p>");
+  const titulo = tipo === "tapa" ? "Coste de cada tapa" : "Beneficio de cada comida";
+  const ayuda = tipo === "tapa" ? "Las tapas no llevan precio de venta: aquí solo se ve lo que cuesta cada una con el precio de los paquetes del Almacén. Solo cocina puede apuntarlas en las mesas." : "Cambia la cantidad de cada ingrediente que lleva una unidad y el precio de venta. El beneficio se calcula del producto final con el coste de cada ingrediente (precio del paquete entre sus unidades). Los alérgenos se rellenan solos.";
+  return `${cargar}<h2>${titulo}</h2><small>${ayuda}</small>` + (chipsCat(lista, tipo) + porCategorias(lista, (p) => tarjetaProd(p, tipo), tipo) || "<p>Todavía no hay nada.</p>");
 }
 function guardarProd(id) {
   const p = S.productos.find((x) => x.id === id);
   if (!p) return;
-  const tipo = tipoDe(p), receta = recetaEditada(p), precio = cent(valorVenta(p));
+  const tipo = tipoDe(p);
+  if (tipo === "tapa") return;
+  const receta = recetaEditada(p), precio = cent(valorVenta(p));
   if (!(Number.isFinite(precio) && precio >= 0 && String(valorVenta(p)).trim() !== "") || receta.some((r) => !Number.isFinite(r.cant) || r.cant < 0)) return toast("Revisa los números");
-  if (tipo === "comida" && !receta.some((r) => r.cant > 0)) return toast("Tiene que llevar algún ingrediente");
-  // Tapas: solo cambia el precio. Comidas: precio y cantidades.
-  guardar(setDoc(doc(db, "productos", id), tipo === "tapa" ? { precio } : { precio, receta, alergenos: alergenosProd(receta), ingredientes: nombresIng(receta) }, { merge: true }));
+  if (!receta.some((r) => r.cant > 0)) return toast("Tiene que llevar algo de producto");
+  guardar(setDoc(doc(db, "productos", id), { precio, receta, alergenos: alergenosProd(receta), ingredientes: nombresIng(receta) }, { merge: true }));
   delete ed[id]; document.activeElement?.blur(); pintar(); toast("Guardado");
 }
 // Añade a la carta y al almacén lo que falte de la carta inicial (sin tocar lo que ya existe).
@@ -502,28 +489,6 @@ function cargarCarta() {
     b.set(doc(db, "productos", id), { nombre, tipo, categoria, precio: Math.round(precio * 100), receta: r, alergenos: alergenosProd(r, [...insumos, ...S.insumos]), ingredientes: nombresIng(r, [...insumos, ...S.insumos]), agotado: false }); n++;
   });
   guardar(b.commit()); toast(n ? `Añadidos ${n} productos a la carta` : "Ya está todo");
-}
-
-/* ---------- Productos de ejemplo ---------- */
-// [id, nombre, categoría, precio (cént.), artículo, unidad, coste (cént.), stock, gasto por venta, uds. por paquete]
-const EJEMPLOS = [
-  ["ej-refresco", "Refresco lata", "Bebidas", 180, "Refresco lata", "ud", 50, 24, 1, 24],
-  ["ej-agua", "Agua 50 cl", "Bebidas", 100, "Agua 50 cl", "ud", 20, 24, 1, 24],
-  ["ej-helado", "Helado", "Helados", 200, "Helado", "ud", 70, 20, 1, 20],
-  ["ej-cana", "Caña", "Bebidas", 180, "Barril de cerveza", "ml", 0.3, 30000, 200, 30000],
-];
-const hayEjemplos = () => S.productos.some((p) => p.id.startsWith("ej-")) || S.insumos.some((i) => i.id.startsWith("ej-"));
-const botonEjemplos = () => `<p><button data-a="ejemplos">${hayEjemplos() ? "Borrar productos de ejemplo" : "Cargar productos de ejemplo"}</button></p>`;
-function ejemplos() {
-  const borrar = hayEjemplos();
-  if (borrar && !confirm("¿Borrar los productos de ejemplo y su stock?")) return;
-  const b = writeBatch(db);
-  EJEMPLOS.forEach(([id, nombre, categoria, precio, articulo, unidad, coste, stock, gasto, packUds]) => {
-    if (borrar) { b.delete(doc(db, "productos", id)); b.delete(doc(db, "insumos", id)); return; }
-    b.set(doc(db, "insumos", id), { nombre: articulo, tipo: categoria === "Helados" ? "comida" : "bebida", unidad, coste, stock, minimo: gasto * 5, packUds, packPrecio: Math.round(coste * packUds) });
-    b.set(doc(db, "productos", id), { nombre, tipo: categoria === "Helados" ? "comida" : "bebida", categoria, precio, receta: [{ insumoId: id, cant: gasto }] });
-  });
-  guardar(b.commit());
 }
 
 function vCaja() {
@@ -544,10 +509,21 @@ function vCaja() {
   <div class="card"><h2>Ganancia del día</h2>${fila("Vendido", vendido)}${fila("Lo que me cuesta lo vendido", coste)}${fila("<b>Saco ganado</b>", ganado, ganado >= 0 ? "good" : "bad")}<small>Ganado = vendido − coste de los ingredientes. Incluye lo dejado a deber. Si un artículo no tiene el coste puesto, cuenta como 0 €.</small></div>
   <div class="card">${fila("Efectivo", por("efectivo"))}${fila("Tarjeta", por("tarjeta"))}${fila("Bizum", por("bizum"))}${fila("Dejado a deber", por("fiado"))}<small>Incluye ${eur(suma(cobros))} de fiados cobrados.</small></div>
   ${productos ? `<h2>Por producto</h2>${productos}` : ""}
+  <div class="card"><h2>Almacén</h2><small>Para simular el negocio desde cero: deja a 0 las unidades de todos los artículos (bebidas y comidas) y borra las compras por hacer y en proceso. Precios, paquetes, avisos y carta se quedan como están.</small><p><button class="d" data-a="vaciar">Vaciar el almacén</button></p></div>
   <p><button class="d" data-a="reset">Poner los datos a cero</button></p>`;
 }
 
 /* ---------- Acciones ---------- */
+// Stock a 0 en todo el almacén y sin compras hechas ni pendientes (simulación desde cero).
+function vaciarAlmacen() {
+  if (!S.insumos.length && !S.compras.length) return toast("El almacén ya está vacío");
+  if (!confirm(`¿Vaciar el almacén?\n\nSe pondrán a 0 las unidades de ${S.insumos.length} artículos y se borrarán ${S.compras.length} compras (por hacer o en proceso). No se puede deshacer.`)) return;
+  const ops = [...S.insumos.map((i) => (b) => b.update(doc(db, "insumos", i.id), { stock: 0 })), ...S.compras.map((c) => (b) => b.delete(doc(db, "compras", c.id)))];
+  const lotes = [];
+  for (let k = 0; k < ops.length; k += 400) lotes.push(ops.slice(k, k + 400));
+  guardar(Promise.all(lotes.map((l) => { const b = writeBatch(db); l.forEach((f) => f(b)); return b.commit(); })));
+  toast("Almacén vaciado: todo a 0 y sin compras");
+}
 function abrirCuenta(nombre, mesa) {
   const ref = nuevo("cuentas");
   cuentaId = ref.id; borrador = {};
@@ -558,7 +534,7 @@ function enviarPedido(c) {
   const lineas = Object.entries(borrador).filter(([, n]) => n > 0).map(([id, cant]) => {
     const p = S.productos.find((x) => x.id === id);
     if (!p) return null;
-    return { productoId: id, nombre: p.nombre, cant, precio: p.precio, coste: costeProd(p), consumo: (p.receta || []).filter((r) => r.cant > 0).map((r) => ({ insumoId: r.insumoId, cant: r.cant * cant })) };
+    return { productoId: id, nombre: p.nombre, cant, precio: tipoDe(p) === "tapa" ? 0 : p.precio, coste: costeProd(p), consumo: (p.receta || []).filter((r) => r.cant > 0).map((r) => ({ insumoId: r.insumoId, cant: r.cant * cant })) };
   }).filter(Boolean);
   if (!lineas.length) return toast("Añade algún producto");
   // El stock pudo cambiar desde que se eligieron los productos: se vuelve a comprobar.
@@ -611,27 +587,18 @@ function pagarFiado(f) {
     guardar(b.commit());
   });
 }
+// Almacén: de cada artículo solo se cambia el precio del paquete, las unidades que trae y cuándo avisar (en bebidas y comidas).
 function editarInsumo(i) {
-  const pk = i ? packDe(i) : { uds: "", precio: 0 }, al = i ? alergDe(i) : [], t = i ? tipoIns(i) : "bebida";
-  formulario(i ? "Editar artículo" : "Nuevo artículo",
-    campo("nombre", "Nombre (ej. Botellín, Pan, Carne)", i?.nombre) + campo("unidad", "Unidad en la que se gasta (ud, ml, g)", i?.unidad || "ud")
-    + `<label>Tipo<select name="tipo"><option value="bebida" ${t === "bebida" ? "selected" : ""}>Bebida</option><option value="comida" ${t === "comida" ? "selected" : ""}>Comida</option></select></label>`
-    + campo("packUds", "Unidades que trae cada paquete (ej. 24 botellines)", i ? +pk.uds.toFixed(3) : "", decimal)
-    + campo("packPrecio", "Precio de cada paquete (€)", i ? +(pk.precio / 100).toFixed(2) : "", decimal)
-    + (i ? "" : '<label>Cantidad inicial (vacío = un paquete entero)<input name="stock" inputmode="decimal"></label>')
-    + campo("minimo", "Avisar cuando queden", i?.minimo ?? "0", decimal)
-    + `<details><summary>Alérgenos (se rellenan solos por el nombre; ajústalos si hace falta)</summary>${ALERGENOS.map((a) => `<label class="check"><input type="checkbox" value="${a}" ${al.includes(a) ? "checked" : ""}> ${a}</label>`).join("")}</details>`
-    + (i && !enUso(i.id) ? '<button type="button" id="quitar" class="d">Borrar artículo</button>' : ""), (v, form) => {
-    const uds = num(v.packUds), precio = Math.round(num(v.packPrecio) * 100), nombre = v.nombre.trim();
-    if (!(nombre && uds > 0 && precio >= 0 && num(v.minimo) >= 0)) { toast("Revisa los datos"); return false; }
-    const marcados = [...form.querySelectorAll(".check input:checked")].map((x) => x.value);
-    // Si es nuevo y no se ha marcado ningún alérgeno, se deducen del nombre.
-    const datos = { nombre, unidad: v.unidad.trim(), tipo: v.tipo, packUds: uds, packPrecio: precio, coste: precio / uds, minimo: num(v.minimo), alergenos: !i && !marcados.length ? adivinar(nombre) : marcados };
-    if (!i) datos.stock = String(v.stock).trim() === "" ? uds : num(v.stock);
-    guardar(setDoc(i ? doc(db, "insumos", i.id) : nuevo("insumos"), datos, { merge: true }));
+  if (!i) return;
+  const pk = packDe(i);
+  formulario(`Editar ${i.nombre}`,
+    campo("packUds", `Cantidad que trae cada paquete (${i.unidad})`, +pk.uds.toFixed(3), decimal)
+    + campo("packPrecio", "Precio de cada paquete (€)", +(pk.precio / 100).toFixed(2), decimal)
+    + campo("minimo", `Avisar cuando queden (${i.unidad})`, i.minimo ?? 0, decimal), (v) => {
+    const uds = num(v.packUds), precio = Math.round(num(v.packPrecio) * 100), minimo = num(v.minimo);
+    if (!(uds > 0 && precio >= 0 && minimo >= 0)) { toast("Revisa los datos"); return false; }
+    guardar(setDoc(doc(db, "insumos", i.id), { packUds: uds, packPrecio: precio, coste: precio / uds, minimo }, { merge: true }));
   });
-  const quitar = $("#quitar");
-  if (quitar) quitar.onclick = () => { if (confirm(`¿Borrar ${i.nombre} del almacén?`)) { guardar(deleteDoc(doc(db, "insumos", i.id))); $("#dlg").close(); } };
 }
 // Sala o cocina marcan un artículo para comprar: solo se apunta en la lista de Compras (gestión). No cambia el stock.
 function pedirCompra(i) {
@@ -643,16 +610,22 @@ function pedirCompra(i) {
 function vCompras() {
   const l = [...S.compras].sort((a, b) => a.creado - b.creado);
   const proc = l.filter((c) => c.estado === "enproceso"), pend = l.filter((c) => c.estado !== "enproceso");
-  const pendiente = (c) => { const i = S.insumos.find((x) => x.id === c.id), pk = i && packDe(i); return `<div class="card row"><span>${esc(c.nombre)}<small>${i ? `Quedan ${cantidad(i)} · paquete de ${sumaUds(pk.uds, esc(i.unidad))} por ${eur(pk.precio)}` : "Artículo borrado del almacén"}</small></span>${i ? `<button class="p" data-a="realizar" data-id="${esc(c.id)}">Realizar compra · ${eur(pk.precio)}</button>` : ""}<button class="d" data-a="quitarcompra" data-id="${esc(c.id)}">Quitar</button></div>`; };
-  const enProc = (c) => `<div class="card row"><span>${esc(c.nombre)}<small class="warn">En proceso · llegan ${sumaUds(c.uds, esc(c.unidad))} · ${eur(c.importe || 0)}</small></span><button class="p" data-a="recibida" data-id="${esc(c.id)}">Compra recibida</button><button class="d" data-a="cancelarcompra" data-id="${esc(c.id)}">Cancelar</button></div>`;
-  return `<h2>Por comprar</h2>${pend.map(pendiente).join("") || "<p>No hay nada por comprar.</p>"}<h2>En proceso${proc.length ? ` · ${eur(proc.reduce((t, c) => t + (c.importe || 0), 0))}` : ""}</h2>${proc.map(enProc).join("") || "<p>No hay compras en proceso.</p>"}<small>Realizar compra gasta el precio del paquete y la deja En proceso (los avisos de ese artículo se quitan). Compra recibida suma al stock las unidades del paquete. El precio y las unidades del paquete se cambian en Almacén > Editar.</small>`;
+  const pendiente = (c) => { const i = S.insumos.find((x) => x.id === c.id), pk = i && packDe(i); return `<div class="card row"><span>${esc(c.nombre)}<small>${i ? `Quedan ${cantidad(i)} · paquete de ${sumaUds(pk.uds, esc(i.unidad))} por ${eur(pk.precio)}` : "Artículo borrado del almacén"}</small></span>${i ? `<button class="p" data-a="realizar" data-id="${esc(c.id)}">Realizar compra</button>` : ""}<button class="d" data-a="quitarcompra" data-id="${esc(c.id)}">Quitar</button></div>`; };
+  const enProc = (c) => `<div class="card row"><span>${esc(c.nombre)}<small class="warn">En proceso · ${c.packs > 1 ? c.packs + " paquetes · " : ""}llegan ${sumaUds(c.uds, esc(c.unidad))} · ${eur(c.importe || 0)}</small></span><button class="p" data-a="recibida" data-id="${esc(c.id)}">Compra recibida</button><button class="d" data-a="cancelarcompra" data-id="${esc(c.id)}">Cancelar</button></div>`;
+  return `<h2>Por comprar</h2>${pend.map(pendiente).join("") || "<p>No hay nada por comprar.</p>"}<h2>En proceso${proc.length ? ` · ${eur(proc.reduce((t, c) => t + (c.importe || 0), 0))}` : ""}</h2>${proc.map(enProc).join("") || "<p>No hay compras en proceso.</p>"}<small>Realizar compra te deja elegir cuántos paquetes compras (el coste es el precio del paquete por el número de paquetes) y la deja En proceso (los avisos de ese artículo se quitan). Compra recibida suma al stock las unidades de todos los paquetes. El precio y las unidades del paquete se cambian en Almacén > Editar.</small>`;
 }
-// Se compra siempre el mismo paquete (mismas unidades y precio). Hasta que llega, la compra queda "En proceso".
+// Se elige cuántos paquetes se compran (cada uno trae las unidades y cuesta el precio que tenga en Almacén). Hasta que llega, la compra queda "En proceso".
 function realizarCompra(i) {
   if (!i || enProceso(i.id)) return;
   const pk = packDe(i);
-  guardar(setDoc(doc(db, "compras", i.id), { nombre: i.nombre, unidad: i.unidad, estado: "enproceso", uds: pk.uds, importe: pk.precio, creado: compraDe(i.id)?.creado ?? Date.now(), comprado: Date.now() }));
-  toast(`Compra realizada: ${sumaUds(pk.uds, i.unidad)} de ${i.nombre} por ${eur(pk.precio)}`);
+  const resumen = (n) => Number.isInteger(n) && n >= 1 ? `${n} ${n === 1 ? "paquete" : "paquetes"} · llegan ${sumaUds(n * pk.uds, esc(i.unidad))} · <b>${eur(n * pk.precio)}</b>` : "Escribe un número de paquetes (1 o más)";
+  formulario(`Comprar ${i.nombre}`, `<small>Cada paquete: ${sumaUds(pk.uds, esc(i.unidad))} por ${eur(pk.precio)}</small>${campo("packs", "¿Cuántos paquetes compras?", "1", 'type="number" min="1" step="1" inputmode="numeric"')}<p id="totcompra">${resumen(1)}</p>`, (v) => {
+    const n = Number(v.packs);
+    if (!(Number.isInteger(n) && n >= 1)) { toast("Pon un número de paquetes (1 o más)"); return false; }
+    guardar(setDoc(doc(db, "compras", i.id), { nombre: i.nombre, unidad: i.unidad, estado: "enproceso", packs: n, uds: n * pk.uds, importe: n * pk.precio, creado: compraDe(i.id)?.creado ?? Date.now(), comprado: Date.now() }));
+    toast(`Compra realizada: ${n} ${n === 1 ? "paquete" : "paquetes"} de ${i.nombre} (${sumaUds(n * pk.uds, i.unidad)}) por ${eur(n * pk.precio)}`);
+  });
+  $("#dlg input[name=packs]").oninput = (e) => ($("#totcompra").innerHTML = resumen(Number(e.target.value)));
 }
 function compraRecibida(c) {
   if (!c || c.estado !== "enproceso") return;
@@ -663,34 +636,6 @@ function compraRecibida(c) {
   guardar(b.commit());
   toast(`Recibido: ${sumaUds(uds, c.unidad)} de ${c.nombre}`);
 }
-// Para bebidas con varios ingredientes (caña, copa, cóctel…). Comidas y tapas se montan en su propia pantalla.
-function editarProducto(p, tipo = p ? tipoDe(p) : "bebida") {
-  if (!S.insumos.length) return toast("Primero añade un artículo en Almacén");
-  const filaReceta = (r = {}) => `<div class="row receta"><span><select><option value="">— artículo —</option>${S.insumos.map((i) => `<option value="${i.id}" ${i.id === r.insumoId ? "selected" : ""}>${esc(i.nombre)} (${esc(i.unidad)})</option>`).join("")}</select></span><input placeholder="Cantidad" value="${r.cant ?? ""}" ${decimal} style="width:110px"></div>`;
-  formulario(p ? "Editar producto" : "Nueva bebida", campo("nombre", "Nombre", p?.nombre) + selectorCategoria(p ? catDe(p) : "Otros", "", tipo) + campo("precio", "Precio de venta (€)", p ? (p.precio / 100).toFixed(2) : "", decimal) + `<label>Ingredientes: lo que gasta cada unidad vendida</label><div id="receta">${(p?.receta?.length ? p.receta : [{}]).map(filaReceta).join("")}</div><button type="button" id="ing">+ Ingrediente</button> ` + (p ? '<button type="button" id="borrar" class="d">Borrar producto</button>' : "") + "<small>Los alérgenos salen solos de los ingredientes.</small>", (v, form) => {
-    const receta = [...form.querySelectorAll(".receta")].map((f) => ({ insumoId: f.querySelector("select").value, cant: num(f.querySelector("input").value) })).filter((r) => r.insumoId && r.cant > 0);
-    guardar(setDoc(p ? doc(db, "productos", p.id) : nuevo("productos"), { nombre: v.nombre.trim(), tipo, categoria: normCat(v.categoriaNueva, tipo) || v.categoria, precio: cent(v.precio), receta, alergenos: alergenosProd(receta) }));
-  });
-  $("#ing").onclick = () => $("#receta").insertAdjacentHTML("beforeend", filaReceta());
-  if (p) $("#borrar").onclick = () => borrarProducto(p);
-}
-
-// Al borrar un producto se retiran los artículos que ya no usa ningún otro.
-function borrarProducto(p) {
-  if (!p) return;
-  if (!confirm(`¿Borrar ${p.nombre} de la carta?`)) return;
-  const b = writeBatch(db);
-  b.delete(doc(db, "productos", p.id));
-  S.insumos.filter((i) => p.receta?.some((r) => r.insumoId === i.id) && !enUso(i.id, p.id)).forEach((i) => {
-    const ref = doc(db, "insumos", i.id);
-    if (i.stock <= 0 || confirm(`Quedan ${+i.stock.toFixed(2)} ${i.unidad} de ${i.nombre} en el almacén.\n\nAceptar: borrarlo también.\nCancelar: conservarlo sin avisos.`)) b.delete(ref);
-    else b.update(ref, { retirado: true });
-  });
-  if (calc.id === p.id) calc = calcVacio();
-  delete ed[p.id];
-  $("#dlg").close(); guardar(b.commit());
-}
-
 /* ---------- Puesta a cero ---------- */
 // Comprueba la contraseña del usuario conectado (necesita internet).
 async function comprobarClave(clave) {
@@ -762,23 +707,12 @@ $("#main").oninput = (e) => {
     if (p) ep.querySelector(".res").innerHTML = resultadoProd(p);
     return;
   }
-  const f = t.closest("#calc");
-  if (!f || !t.name) return;
-  if (t.name === "alerg") { calc.alergenos = marcar(calc.alergenos, t); calc.alergTocado = true; }
-  else {
-    calc[t.name] = t.value;
-    // Producto nuevo: los alérgenos se van rellenando solos según el nombre (hasta que se toquen a mano).
-    if (t.name === "nombre" && !calc.id && !calc.alergTocado) { calc.alergenos = adivinar(t.value); f.querySelectorAll('input[name="alerg"]').forEach((c) => (c.checked = calc.alergenos.includes(c.value))); }
-  }
-  $("#res").innerHTML = resultado();
 };
 $("#main").addEventListener("submit", (e) => {
-  if (e.target.id === "calc") { e.preventDefault(); guardarCalc(); }
   if (e.target.classList.contains("edprod")) { e.preventDefault(); guardarProd(e.target.dataset.id); }
 });
 $("#main").onchange = (e) => {
   const t = e.target;
-  if (t.id === "cprod") elegirCalc(t.value);
   if (t.id === "dia" && t.value) verDia(t.value);
 };
 $("#main").onclick = (e) => {
@@ -808,12 +742,10 @@ $("#main").onclick = (e) => {
     cancelarcompra: () => { if (confirm("¿Cancelar esta compra en proceso?")) guardar(deleteDoc(doc(db, "compras", id))); },
     cargarcarta: cargarCarta,
     irid: () => document.getElementById(n)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    nuevabebida: () => editarProducto(null, "bebida"),
-    editar: () => { const p = por(S.productos); if (!p) return; if (esSencillo(p)) { elegirCalc(p.id); scrollTo(0, 0); } else editarProducto(p); },
-    borrar: () => borrarProducto(por(S.productos)),
+    cargarbebidas: cargarBebidas,
+    vaciar: vaciarAlmacen,
     ir: () => ir(b.dataset.v),
     irtipo: () => document.getElementById(`tipo-${n}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    ejemplos,
     sonido: () => { sonar(); setTimeout(pintar, 400); },
     ircat: () => document.getElementById(`cat-${n}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     comprar: () => pedirCompra(por(S.insumos)),
