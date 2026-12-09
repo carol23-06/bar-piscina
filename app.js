@@ -496,7 +496,8 @@ function vCaja() {
   const suma = (l, k = "total") => l.reduce((s, m) => s + m[k], 0);
   const por = (met) => suma(S.movimientos.filter((m) => m.metodo === met));
   const fila = (t, v, clase = "") => `<div class="row"><span>${t}</span><b class="${clase}">${eur(v)}</b></div>`;
-  const vendido = suma(ventas), coste = suma(ventas, "coste"), ganado = vendido - coste;
+  const compras = S.movimientos.filter((m) => m.tipo === "compra");
+  const vendido = suma(ventas), coste = suma(ventas, "coste"), gastoCompras = suma(compras), gastos = coste + gastoCompras, ganado = vendido - gastos;
   // Detalle por producto. Las ventas antiguas no guardaban el coste de cada línea: en ellas solo se ve lo vendido.
   const det = {};
   ventas.forEach((m) => (m.lineas || []).forEach((l) => {
@@ -506,24 +507,13 @@ function vCaja() {
   }));
   const productos = Object.entries(det).sort((a, b) => b[1].venta - a[1].venta).map(([nombre, d]) => `<div class="card row"><span>${d.cant} × ${esc(nombre)}<small>Vendido ${eur(d.venta)}${d.sinCoste ? "" : ` · me cuesta ${eur(d.coste)}`}</small></span>${d.sinCoste ? "" : `<b class="${d.venta - d.coste >= 0 ? "good" : "bad"}">${eur(d.venta - d.coste)}</b>`}</div>`).join("");
   return `<label>Día<input type="date" id="dia" value="${dia}"></label>
-  <div class="card"><h2>Ganancia del día</h2>${fila("Vendido", vendido)}${fila("Lo que me cuesta lo vendido", coste)}${fila("<b>Saco ganado</b>", ganado, ganado >= 0 ? "good" : "bad")}<small>Ganado = vendido − coste de los ingredientes. Incluye lo dejado a deber. Si un artículo no tiene el coste puesto, cuenta como 0 €.</small></div>
+  <div class="card"><h2>Ganancia del día</h2>${fila("Vendido", vendido)}${fila("Lo que me cuesta lo vendido", coste)}${fila("Compras al almacén", gastoCompras)}${fila("<b>Gastos</b>", gastos)}${fila("<b>Saco ganado</b>", ganado, ganado >= 0 ? "good" : "bad")}<small>Ganado = vendido − gastos. Los gastos son el coste de los ingredientes vendidos más las compras hechas ese día (se apuntan al pulsar Realizar compra). Incluye lo dejado a deber. Si un artículo no tiene el coste puesto, cuenta como 0 €.</small></div>
   <div class="card">${fila("Efectivo", por("efectivo"))}${fila("Tarjeta", por("tarjeta"))}${fila("Bizum", por("bizum"))}${fila("Dejado a deber", por("fiado"))}<small>Incluye ${eur(suma(cobros))} de fiados cobrados.</small></div>
   ${productos ? `<h2>Por producto</h2>${productos}` : ""}
-  <div class="card"><h2>Almacén</h2><small>Para simular el negocio desde cero: deja a 0 las unidades de todos los artículos (bebidas y comidas) y borra las compras por hacer y en proceso. Precios, paquetes, avisos y carta se quedan como están.</small><p><button class="d" data-a="vaciar">Vaciar el almacén</button></p></div>
   <p><button class="d" data-a="reset">Poner los datos a cero</button></p>`;
 }
 
 /* ---------- Acciones ---------- */
-// Stock a 0 en todo el almacén y sin compras hechas ni pendientes (simulación desde cero).
-function vaciarAlmacen() {
-  if (!S.insumos.length && !S.compras.length) return toast("El almacén ya está vacío");
-  if (!confirm(`¿Vaciar el almacén?\n\nSe pondrán a 0 las unidades de ${S.insumos.length} artículos y se borrarán ${S.compras.length} compras (por hacer o en proceso). No se puede deshacer.`)) return;
-  const ops = [...S.insumos.map((i) => (b) => b.update(doc(db, "insumos", i.id), { stock: 0 })), ...S.compras.map((c) => (b) => b.delete(doc(db, "compras", c.id)))];
-  const lotes = [];
-  for (let k = 0; k < ops.length; k += 400) lotes.push(ops.slice(k, k + 400));
-  guardar(Promise.all(lotes.map((l) => { const b = writeBatch(db); l.forEach((f) => f(b)); return b.commit(); })));
-  toast("Almacén vaciado: todo a 0 y sin compras");
-}
 function abrirCuenta(nombre, mesa) {
   const ref = nuevo("cuentas");
   cuentaId = ref.id; borrador = {};
@@ -622,7 +612,10 @@ function realizarCompra(i) {
   formulario(`Comprar ${i.nombre}`, `<small>Cada paquete: ${sumaUds(pk.uds, esc(i.unidad))} por ${eur(pk.precio)}</small>${campo("packs", "¿Cuántos paquetes compras?", "1", 'type="number" min="1" step="1" inputmode="numeric"')}<p id="totcompra">${resumen(1)}</p>`, (v) => {
     const n = Number(v.packs);
     if (!(Number.isInteger(n) && n >= 1)) { toast("Pon un número de paquetes (1 o más)"); return false; }
-    guardar(setDoc(doc(db, "compras", i.id), { nombre: i.nombre, unidad: i.unidad, estado: "enproceso", packs: n, uds: n * pk.uds, importe: n * pk.precio, creado: compraDe(i.id)?.creado ?? Date.now(), comprado: Date.now() }));
+    const gastoId = nuevo("movimientos").id, b = writeBatch(db);
+    b.set(doc(db, "compras", i.id), { nombre: i.nombre, unidad: i.unidad, estado: "enproceso", packs: n, uds: n * pk.uds, importe: n * pk.precio, gastoId, creado: compraDe(i.id)?.creado ?? Date.now(), comprado: Date.now() });
+    b.set(doc(db, "movimientos", gastoId), { tipo: "compra", fecha: hoy(), creado: Date.now(), total: n * pk.precio, coste: 0, concepto: `${n} × ${i.nombre}` });
+    guardar(b.commit());
     toast(`Compra realizada: ${n} ${n === 1 ? "paquete" : "paquetes"} de ${i.nombre} (${sumaUds(n * pk.uds, i.unidad)}) por ${eur(n * pk.precio)}`);
   });
   $("#dlg input[name=packs]").oninput = (e) => ($("#totcompra").innerHTML = resumen(Number(e.target.value)));
@@ -657,7 +650,7 @@ function ir(destino) {
   pintar();
 }
 function ponerACero() {
-  formulario("Poner a cero", `<p class="bad">No se puede deshacer. Cerrad la app en el otro dispositivo.</p><label>Qué quieres borrar<select name="que" required><option value="">— elige —</option><option value="ventas">Ventas, cuentas, pedidos y fiados</option><option value="todo">Todo, incluidos productos y stock</option></select></label>${campoClave}`, ({ que, clave }, form) => {
+  formulario("Poner a cero", `<p class="bad">No se puede deshacer. Cerrad la app en el otro dispositivo.</p><label>Qué quieres borrar<select name="que" required><option value="">— elige —</option><option value="ventas">Ventas, cuentas, pedidos y fiados</option><option value="almacen">Unidades en el almacén</option></select></label>${campoClave}`, ({ que, clave }, form) => {
     const boton = form.querySelector("button.p");
     boton.disabled = true;
     comprobarClave(clave).then(async (ok) => {
@@ -666,14 +659,22 @@ function ponerACero() {
         // Reconecta para que la base de datos use la sesión recién comprobada.
         await disableNetwork(db);
         await enableNetwork(db);
-        const cols = ["movimientos", "pedidos", "cuentas", "fiados", ...(que === "todo" ? ["productos", "insumos", "compras"] : [])];
-        const refs = (await Promise.all(cols.map((c) => getDocsFromServer(collection(db, c))))).flatMap((s) => s.docs.map((d) => d.ref));
-        for (let i = 0; i < refs.length; i += 400) {
+        // ventas: borra ventas, gastos de compras, cuentas, pedidos y fiados. almacen: unidades a 0 y sin compras por hacer ni en proceso.
+        const ops = [];
+        if (que === "ventas") {
+          const refs = (await Promise.all(["movimientos", "pedidos", "cuentas", "fiados"].map((c) => getDocsFromServer(collection(db, c))))).flatMap((s) => s.docs.map((d) => d.ref));
+          refs.forEach((r) => ops.push((b) => b.delete(r)));
+        } else {
+          const [ins, com] = await Promise.all(["insumos", "compras"].map((c) => getDocsFromServer(collection(db, c))));
+          ins.docs.forEach((d) => ops.push((b) => b.update(d.ref, { stock: 0 })));
+          com.docs.forEach((d) => ops.push((b) => b.delete(d.ref)));
+        }
+        for (let i = 0; i < ops.length; i += 400) {
           const b = writeBatch(db);
-          refs.slice(i, i + 400).forEach((r) => b.delete(r));
+          ops.slice(i, i + 400).forEach((f) => f(b));
           await b.commit();
         }
-        borrador = {}; desplegados.clear(); $("#dlg").close(); toast("Datos a cero");
+        borrador = {}; desplegados.clear(); $("#dlg").close(); toast(que === "ventas" ? "Ventas a cero" : "Almacén a 0");
       } catch (e) {
         console.error(e); boton.disabled = false;
         toast(e.code === "permission-denied" ? "Firebase no permite borrar: publica las reglas nuevas." : `No se ha podido borrar (${e.code || e.message})`);
@@ -739,11 +740,16 @@ $("#main").onclick = (e) => {
     insumo: () => editarInsumo(por(S.insumos)),
     realizar: () => realizarCompra(por(S.insumos)),
     recibida: () => compraRecibida(por(S.compras)),
-    cancelarcompra: () => { if (confirm("¿Cancelar esta compra en proceso?")) guardar(deleteDoc(doc(db, "compras", id))); },
+    cancelarcompra: () => {
+      if (!confirm("¿Cancelar esta compra en proceso?")) return;
+      const b = writeBatch(db), c = compraDe(id);
+      b.delete(doc(db, "compras", id));
+      if (c?.gastoId) b.delete(doc(db, "movimientos", c.gastoId)); // el gasto deja de contar
+      guardar(b.commit());
+    },
     cargarcarta: cargarCarta,
     irid: () => document.getElementById(n)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     cargarbebidas: cargarBebidas,
-    vaciar: vaciarAlmacen,
     ir: () => ir(b.dataset.v),
     irtipo: () => document.getElementById(`tipo-${n}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     sonido: () => { sonar(); setTimeout(pintar, 400); },
