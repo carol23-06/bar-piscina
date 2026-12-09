@@ -448,7 +448,7 @@ function resultadoBebida(p) {
 function tarjetaProd(p, tipo) {
   const lin = (p.receta || []).map((r) => ({ r, i: S.insumos.find((x) => x.id === r.insumoId) })).filter((x) => x.i);
   // Tapas: no llevan precio de venta ni se editan; solo se ve lo que cuestan.
-  if (tipo === "tapa") return `<div class="card"><b>${esc(p.nombre)}</b><small>Coste por tapa: ${eur(costeProd(p))} · sin precio de venta</small>${lin.length ? `<details data-id="edi-${esc(p.id)}" ${desplegados.has("edi-" + p.id) ? "open" : ""}><summary>Ingredientes por tapa</summary><ul>${lin.filter(({ r }) => r.cant > 0).map(({ r, i }) => `<li>${esc(i.nombre)} · ${+r.cant.toFixed(2)} ${esc(i.unidad)}</li>`).join("")}</ul></details>` : '<small class="warn">Sin ingredientes en el almacén.</small>'}</div>`;
+  if (tipo === "tapa") return `<div class="card"><b>${esc(p.nombre)}</b><small>Coste por tapa: ${eur(costeProd(p))} · sin precio de venta</small></div>`;
   // Bebidas: sin ingredientes. Cantidad de producto solo si no es "1 unidad" (ml de ron, g de café…).
   if (tipo === "bebida") {
     const campos = lin.filter(({ r, i }) => !(i.unidad === "ud" && r.cant === 1)).map(({ r, i }) => `<div class="row ing"><span>${lin.length > 1 ? esc(i.nombre) : "Cantidad que lleva cada unidad"}</span><input data-ing="${esc(r.insumoId)}" value="${esc(valorCant(p, r))}" ${decimal} aria-label="Cantidad de ${esc(i.nombre)} en ${esc(p.nombre)}"><small class="u">${esc(i.unidad)}</small></div>`).join("");
@@ -497,7 +497,7 @@ function vCaja() {
   const por = (met) => suma(S.movimientos.filter((m) => m.metodo === met));
   const fila = (t, v, clase = "") => `<div class="row"><span>${t}</span><b class="${clase}">${eur(v)}</b></div>`;
   const compras = S.movimientos.filter((m) => m.tipo === "compra");
-  const vendido = suma(ventas), coste = suma(ventas, "coste"), gastoCompras = suma(compras), gastos = coste + gastoCompras, ganado = vendido - gastos;
+  const vendido = suma(ventas), coste = suma(ventas, "coste"), gastos = suma(compras), ganado = vendido - coste;
   // Detalle por producto. Las ventas antiguas no guardaban el coste de cada línea: en ellas solo se ve lo vendido.
   const det = {};
   ventas.forEach((m) => (m.lineas || []).forEach((l) => {
@@ -507,7 +507,7 @@ function vCaja() {
   }));
   const productos = Object.entries(det).sort((a, b) => b[1].venta - a[1].venta).map(([nombre, d]) => `<div class="card row"><span>${d.cant} × ${esc(nombre)}<small>Vendido ${eur(d.venta)}${d.sinCoste ? "" : ` · me cuesta ${eur(d.coste)}`}</small></span>${d.sinCoste ? "" : `<b class="${d.venta - d.coste >= 0 ? "good" : "bad"}">${eur(d.venta - d.coste)}</b>`}</div>`).join("");
   return `<label>Día<input type="date" id="dia" value="${dia}"></label>
-  <div class="card"><h2>Ganancia del día</h2>${fila("Vendido", vendido)}${fila("Lo que me cuesta lo vendido", coste)}${fila("Compras al almacén", gastoCompras)}${fila("<b>Gastos</b>", gastos)}${fila("<b>Saco ganado</b>", ganado, ganado >= 0 ? "good" : "bad")}<small>Ganado = vendido − gastos. Los gastos son el coste de los ingredientes vendidos más las compras hechas ese día (se apuntan al pulsar Realizar compra). Incluye lo dejado a deber. Si un artículo no tiene el coste puesto, cuenta como 0 €.</small></div>
+  <div class="card"><h2>Ganancia del día</h2>${fila("Vendido", vendido)}${fila("Lo que me cuesta lo vendido", coste)}${fila("<b>Saco ganado</b>", ganado, ganado >= 0 ? "good" : "bad")}${fila("Gastos (compras al almacén)", gastos)}<small>Ganado = vendido − coste de los ingredientes vendidos. Los gastos son lo que pagas en compras ese día (se apuntan al pulsar Realizar compra) y no se restan otra vez del ganado, porque ese dinero ya es el coste de lo que vendes. Incluye lo dejado a deber. Si un artículo no tiene el coste puesto, cuenta como 0 €.</small></div>
   <div class="card">${fila("Efectivo", por("efectivo"))}${fila("Tarjeta", por("tarjeta"))}${fila("Bizum", por("bizum"))}${fila("Dejado a deber", por("fiado"))}<small>Incluye ${eur(suma(cobros))} de fiados cobrados.</small></div>
   ${productos ? `<h2>Por producto</h2>${productos}` : ""}
   <p><button class="d" data-a="reset">Poner los datos a cero</button></p>`;
