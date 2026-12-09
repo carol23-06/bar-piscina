@@ -22,6 +22,11 @@ service cloud.firestore {
       allow read: if true;
       allow write: if esSala() || esGestion();
     }
+    // Lista de compras: sala y cocina apuntan lo que falta; gestión lo registra.
+    match /compras/{id} {
+      allow read: if personal();
+      allow write: if personal();
+    }
     match /config/{id} {
       allow read: if mesas() || esGestion();
       allow write: if esSala();

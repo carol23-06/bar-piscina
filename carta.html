@@ -15,9 +15,13 @@ header{background:#fff;text-align:center;padding:16px;border-bottom:4px solid #0
 header img{width:140px;height:140px}
 h1{margin:4px 0;font-size:26px;color:#0369a1}
 main{max-width:600px;margin:auto;padding:0 16px 24px}
-h2{color:#0369a1;margin:24px 0 8px;scroll-margin-top:64px}
+h2{color:#0369a1;margin:24px 0 8px;scroll-margin-top:130px}
 html{scroll-behavior:smooth}
-.chips{position:sticky;top:0;z-index:2;display:flex;gap:8px;overflow-x:auto;padding:10px 0;background:#f1f5f9}
+.sticky{position:sticky;top:0;z-index:2;background:#f1f5f9;padding-top:10px}
+.tabs{display:flex;gap:8px}
+.tabs button{flex:1;margin:0;padding:12px 8px;border-radius:12px;background:#fff;color:#0369a1;border:2px solid #bae6fd;font-weight:600}
+.tabs button[aria-selected=true]{background:#0369a1;color:#fff;border-color:#0369a1}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0}
 .chips a{flex:0 0 auto;padding:8px 16px;border-radius:99px;background:#fff;color:#0369a1;text-decoration:none;font-size:16px;border:1px solid #bae6fd}
 .p{background:#fff;border-radius:12px;padding:14px;margin-bottom:8px;display:flex;justify-content:space-between;gap:12px}
 small{display:block;color:#475569;font-size:14px}
@@ -28,6 +32,7 @@ footer{text-align:center;color:#475569;font-size:14px}
 <body>
 <header><img src="icon-512.png" alt=""><h1>Piscina de Albendea</h1><div>Nuestra carta</div></header>
 <main>
+<div class="sticky"><div class="tabs" id="tabs" role="tablist"></div><nav class="chips" id="chips"></nav></div>
 <div id="carta" aria-live="polite"><p>Cargando la carta…</p></div>
 <button id="compartir">Compartir la carta</button>
 <footer>Si tienes alguna alergia o intolerancia, pregúntanos antes de pedir.</footer>
@@ -39,7 +44,7 @@ import { firebaseConfig } from "./firebase-config.js";
 
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const eur = (c) => (c / 100).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
-const caja = document.querySelector("#carta");
+const caja = document.querySelector("#carta"), tabs = document.querySelector("#tabs"), chips = document.querySelector("#chips");
 
 document.querySelector("#compartir").onclick = async (e) => {
   const url = location.href;
@@ -49,15 +54,41 @@ document.querySelector("#compartir").onclick = async (e) => {
   } catch {}
 };
 
+// Mismo criterio que la app: los productos antiguos sin tipo se clasifican por su categoría.
+const TIPOS = { bebida: "Bebidas", comida: "Comidas", tapa: "Tapas" };
+const tipoDe = (p) => {
+  if (TIPOS[p.tipo]) return p.tipo;
+  const c = (p.categoria || "").toLowerCase();
+  if (/tapa/.test(c)) return "tapa";
+  if (/bebida|cerveza|vino|refresco|zumo|caf[eé]|agua|copa|licor/.test(c)) return "bebida";
+  if (/bocadillo|bocata|raci[oó]n|hamburgues|helado|postre|comida|tosta|plato/.test(c)) return "comida";
+  return (p.receta?.length || 0) > 1 ? "comida" : "bebida";
+};
+const BASE = {
+  bebida: ["Cervezas y vinos", "Refrescos", "Zumos", "Bebidas alcohólicas", "Cafés e infusiones", "Otros"],
+  comida: ["Bocadillos y tostas", "Hamburguesas", "Raciones", "Helados y postres", "Otros"],
+  tapa: ["Tapas frías", "Tapas calientes", "Otros"],
+};
+const catDe = (p) => (p.categoria || "").trim() || "Otros";
+const rango = (c, t) => (c === "Otros" ? 999 : BASE[t].includes(c) ? BASE[t].indexOf(c) : 100);
+
 try {
   const s = await getDocs(collection(getFirestore(initializeApp(firebaseConfig)), "productos"));
   const ps = s.docs.map((d) => d.data()).sort((a, b) => a.nombre.localeCompare(b.nombre));
-  const base = ["Bebidas", "Cervezas", "Refrescos", "Helados", "Comida", "Bocadillos", "Postres", "Otros"];
-  const catDe = (p) => (p.categoria || "").trim() || "Otros";
-  const rango = (c) => (c === "Otros" ? 999 : base.includes(c) ? base.indexOf(c) : 100);
-  const cats = [...new Set(ps.map(catDe))].sort((a, b) => rango(a) - rango(b) || a.localeCompare(b));
-  const chips = cats.length > 1 ? `<nav class="chips">${cats.map((c, i) => `<a href="#c${i}">${esc(c)}</a>`).join("")}</nav>` : "";
-  caja.innerHTML = chips + cats.map((c, i) => `<h2 id="c${i}">${esc(c)}</h2>` + ps.filter((p) => catDe(p) === c).map((p) => `<div class="p"><span>${esc(p.nombre)}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}</span><b>${eur(p.precio)}</b></div>`).join("")).join("") || "<p>Pronto publicaremos la carta.</p>";
+  const tipos = Object.keys(TIPOS).filter((t) => ps.some((p) => tipoDe(p) === t));
+  if (!tipos.length) { tabs.hidden = chips.hidden = true; caja.innerHTML = "<p>Pronto publicaremos la carta.</p>"; }
+  else {
+    const pintar = (t) => {
+      const l = ps.filter((p) => tipoDe(p) === t);
+      const cats = [...new Set(l.map(catDe))].sort((a, b) => rango(a, t) - rango(b, t) || a.localeCompare(b));
+      tabs.innerHTML = tipos.length > 1 ? tipos.map((x) => `<button role="tab" data-t="${x}" aria-selected="${x === t}">${TIPOS[x]}</button>`).join("") : "";
+      chips.innerHTML = cats.length > 1 ? cats.map((c, i) => `<a href="#c${i}">${esc(c)}</a>`).join("") : "";
+      chips.hidden = cats.length < 2;
+      caja.innerHTML = cats.map((c, i) => `<h2 id="c${i}">${esc(c)}</h2>` + l.filter((p) => catDe(p) === c).map((p) => `<div class="p"><span>${esc(p.nombre)}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}</span><b>${eur(p.precio)}</b></div>`).join("")).join("");
+    };
+    tabs.onclick = (e) => { const b = e.target.closest("button[data-t]"); if (b) { pintar(b.dataset.t); scrollTo(0, 0); } };
+    pintar(tipos[0]);
+  }
 } catch (e) {
   console.error(e);
   caja.innerHTML = "<p>No se ha podido cargar la carta. Revisa tu conexión y vuelve a intentarlo.</p>";

@@ -34,3 +34,11 @@ button:disabled{opacity:.45;cursor:default}
 .chips{position:sticky;top:0;z-index:2;display:flex;gap:8px;overflow-x:auto;padding:8px 0;background:var(--bg)}
 .chips button{flex:0 0 auto;min-height:40px;border-radius:99px}
 h2[id^=cat-]{scroll-margin-top:60px}
+
+/* Bebidas / Comidas / Tapas */
+h2.tipo{font-size:20px;margin:26px 0 4px;padding-bottom:4px;border-bottom:3px solid var(--a);color:var(--a)}
+h3{font-size:15px;margin:16px 0 6px;color:var(--m);text-transform:uppercase;letter-spacing:.04em}
+[id^=tipo-]{scroll-margin-top:60px}
+.sub{margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1}
+.card details{width:100%}
+.check{font-size:16px}
