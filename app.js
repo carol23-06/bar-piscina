@@ -299,11 +299,15 @@ function vPendientes() {
 const EPS = 1e-9;
 // Las tapas solo las ve y las pide cocina; en sala (caja) no aparecen. No llevan precio de venta.
 const visibleEnMesas = (p) => perfil === "cocina" || tipoDe(p) !== "tapa";
+// Clave del borrador: "idProducto" o "idProducto#ingrediente1,ingrediente2" cuando se le quitan ingredientes.
+const pidDe = (k) => k.split("#")[0];
+const sinDe = (k) => (k.includes("#") ? k.split("#")[1].split(",") : []);
+const puedeQuitar = (p) => tipoDe(p) !== "bebida" && insumosDe(p).length > 1;
 function usoBorrador() {
   const t = {};
-  Object.entries(borrador).forEach(([id, n]) => {
-    const p = S.productos.find((x) => x.id === id);
-    if (p && n > 0) (p.receta || []).forEach((r) => (t[r.insumoId] = (t[r.insumoId] || 0) + r.cant * n));
+  Object.entries(borrador).forEach(([k, n]) => {
+    const p = S.productos.find((x) => x.id === pidDe(k)), sin = sinDe(k);
+    if (p && n > 0) (p.receta || []).filter((r) => !sin.includes(r.insumoId)).forEach((r) => (t[r.insumoId] = (t[r.insumoId] || 0) + r.cant * n));
   });
   return t;
 }
@@ -331,7 +335,9 @@ function vCuenta(c) {
     const estado = agot ? `<b class="bad">Falta ${faltantes(p).map(esc).join(", ") || "stock"}</b>` : comp ? (libres === 0 ? '<b class="bad">No quedan más</b>' : "") : libres === Infinity ? "" : libres === 0 ? '<b class="bad">No quedan más</b>' : `Quedan ${libres}`;
     const info = `${tipoDe(p) === "tapa" ? "Sin cargo" : eur(p.precio)}${estado ? " · " + estado : ""}`;
     const n = borrador[p.id] || 0;
-    return `<div class="card row ${agot ? "agotado" : ""}"><span>${esc(p.nombre)}<small>${info}</small>${detalleIng(p)}</span><button data-a="menos" data-k="${p.id}" ${n ? "" : "disabled"}>−</button><output>${n}</output><button data-a="mas" data-k="${p.id}" ${libres < 1 ? "disabled" : ""}>+</button></div>`;
+    const quitar = puedeQuitar(p) ? `<button data-a="sin" data-id="${esc(p.id)}" ${libres < 1 ? "disabled" : ""}>Sin…</button>` : "";
+    const variantes = Object.entries(borrador).filter(([k]) => k.startsWith(p.id + "#")).map(([k, v]) => `<div class="card row"><span>${esc(p.nombre)} <b class="bad">SIN ${sinDe(k).map((id) => esc(S.insumos.find((i) => i.id === id)?.nombre || id)).join(", ")}</b></span><button data-a="menos" data-k="${esc(k)}">−</button><output>${v}</output><button data-a="mas" data-k="${esc(k)}" ${libres < 1 ? "disabled" : ""}>+</button></div>`).join("");
+    return `<div class="card row ${agot ? "agotado" : ""}"><span>${esc(p.nombre)}<small>${info}</small>${detalleIng(p)}</span>${quitar}<button data-a="menos" data-k="${p.id}" ${n ? "" : "disabled"}>−</button><output>${n}</output><button data-a="mas" data-k="${p.id}" ${libres < 1 ? "disabled" : ""}>+</button></div>${variantes}`;
   };
   const pedido = `<h2>Nuevo pedido</h2>${agrupar(S.productos.filter(visibleEnMesas), fila) || "<p>Primero dad de alta productos.</p>"}<button class="p" data-a="enviar">Apuntar pedido</button>`;
   return `${aviso}<div class="row"><button data-a="volver">← Volver</button><b>${esc(c.nombre)} · ${eur(c.total)}</b>${boton}</div>${lista}${pedido}`;
@@ -448,7 +454,7 @@ function resultadoBebida(p) {
 function tarjetaProd(p, tipo) {
   const lin = (p.receta || []).map((r) => ({ r, i: S.insumos.find((x) => x.id === r.insumoId) })).filter((x) => x.i);
   // Tapas: no llevan precio de venta ni se editan; solo se ve lo que cuestan.
-  if (tipo === "tapa") return `<div class="card"><b>${esc(p.nombre)}</b><small>Coste por tapa: ${eur(costeProd(p))} · sin precio de venta</small></div>`;
+  if (tipo === "tapa") return `<div class="card"><b>${esc(p.nombre)}</b><small>Coste por tapa: ${eur(costeProd(p))} · sin precio de venta</small><p class="row"><button type="button" data-a="renombrar" data-id="${esc(p.id)}">Cambiar nombre</button><button type="button" class="d" data-a="borrarprod" data-id="${esc(p.id)}">Eliminar</button></p></div>`;
   // Bebidas: sin ingredientes. Cantidad de producto solo si no es "1 unidad" (ml de ron, g de café…).
   if (tipo === "bebida") {
     const campos = lin.filter(({ r, i }) => !(i.unidad === "ud" && r.cant === 1)).map(({ r, i }) => `<div class="row ing"><span>${lin.length > 1 ? esc(i.nombre) : "Cantidad que lleva cada unidad"}</span><input data-ing="${esc(r.insumoId)}" value="${esc(valorCant(p, r))}" ${decimal} aria-label="Cantidad de ${esc(i.nombre)} en ${esc(p.nombre)}"><small class="u">${esc(i.unidad)}</small></div>`).join("");
@@ -551,10 +557,12 @@ function abrirCuenta(nombre, mesa) {
   pintar();
 }
 function enviarPedido(c) {
-  const lineas = Object.entries(borrador).filter(([, n]) => n > 0).map(([id, cant]) => {
-    const p = S.productos.find((x) => x.id === id);
+  const lineas = Object.entries(borrador).filter(([, n]) => n > 0).map(([k, cant]) => {
+    const p = S.productos.find((x) => x.id === pidDe(k)), sin = sinDe(k);
     if (!p) return null;
-    return { productoId: id, nombre: p.nombre, cant, precio: tipoDe(p) === "tapa" ? 0 : p.precio, coste: costeProd(p), consumo: (p.receta || []).filter((r) => r.cant > 0).map((r) => ({ insumoId: r.insumoId, cant: r.cant * cant })) };
+    const l = { productoId: p.id, nombre: p.nombre, cant, precio: tipoDe(p) === "tapa" ? 0 : p.precio, coste: costeProd(p, sin), consumo: (p.receta || []).filter((r) => r.cant > 0 && !sin.includes(r.insumoId)).map((r) => ({ insumoId: r.insumoId, cant: r.cant * cant })) };
+    if (sin.length) l.sin = sin.map((id) => S.insumos.find((i) => i.id === id)?.nombre || id);
+    return l;
   }).filter(Boolean);
   if (!lineas.length) return toast("Añade algún producto");
   // El stock pudo cambiar desde que se eligieron los productos: se vuelve a comprobar.
@@ -787,14 +795,29 @@ $("#main").onclick = (e) => {
     comprar: () => pedirCompra(por(S.insumos)),
     comprarprod: () => comprarProducto(por(S.productos)),
     quitarcompra: () => guardar(deleteDoc(doc(db, "compras", id))),
+    sin: () => quitarIngredientes(por(S.productos)),
     renombrar: () => renombrarProd(por(S.productos)),
     borrarprod: () => borrarProd(por(S.productos)),
     reset: ponerACero,
   };
   acciones[a]?.();
 };
+// Marca los ingredientes que NO lleva (p. ej. sin queso): se apunta una unidad aparte y cocina lo ve en Pendientes.
+function quitarIngredientes(p) {
+  if (!p) return;
+  const is = insumosDe(p).filter((i, n, a) => a.indexOf(i) === n && (p.receta.find((r) => r.insumoId === i.id)?.cant || 0) > 0);
+  formulario(`${p.nombre}: marca lo que NO lleva`, is.map((i) => `<label style="display:flex;gap:10px;align-items:center;font-size:16px;color:inherit"><input type="checkbox" style="width:auto" data-sin="${esc(i.id)}"> ${esc(i.nombre)}</label>`).join(""), (_, form) => {
+    const sin = [...form.querySelectorAll("[data-sin]:checked")].map((x) => x.dataset.sin);
+    if (!sin.length) { toast("Marca algún ingrediente"); return false; }
+    if (sin.length >= is.length) { toast("Tiene que llevar algo"); return false; }
+    if (disponibles(p, usoBorrador()) < 1) { toast(`No queda más ${p.nombre}`); return false; }
+    const k = `${p.id}#${sin.sort().join(",")}`;
+    borrador[k] = (borrador[k] || 0) + 1;
+    const y = scrollY; pintar(); scrollTo(0, y);
+  });
+}
 function sumar(boton, d) {
-  const k = boton.dataset.k, p = S.productos.find((x) => x.id === k);
+  const k = boton.dataset.k, p = S.productos.find((x) => x.id === pidDe(k));
   if (!p) return;
   if (d > 0 && disponibles(p, usoBorrador()) < 1) return toast(`No queda más ${p.nombre}`);
   borrador[k] = Math.max(0, (borrador[k] || 0) + d);
