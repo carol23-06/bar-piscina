@@ -86,15 +86,99 @@ export const PRODUCTOS_INICIALES = [
   // Tostas
   ["p-tosta-solomillo", "Tosta de solomillo, queso de cabra y cebolla caramelizada", "comida", "Tostas", 4, [["i-pan-tosta", 1], ["i-solomillo", 60], ["i-queso-cabra", 30], ["i-cebolla-caramelizada", 30]]],
   ["p-tosta-gulas", "Tosta de gulas con alioli", "comida", "Tostas", 3.5, [["i-pan-tosta", 1], ["i-gulas", 50], ["i-alioli", 20]]],
-  // Tapas (solo se puede cambiar el precio)
-  ["p-t-empanadilla", "Empanadilla de atún", "tapa", "Tapas calientes", 2, [["i-empanadillas", 2]]],
-  ["p-t-alitas", "Alitas de pollo (tapa)", "tapa", "Tapas calientes", 3, [["i-alitas", 200], ["i-aceite", 20]]],
-  ["p-t-bravas", "Patatas bravas (tapa)", "tapa", "Tapas calientes", 2.5, [["i-patatas", 200], ["i-salsa-brava", 40], ["i-aceite", 30]]],
-  ["p-t-tortilla", "Tortilla de patatas", "tapa", "Tapas calientes", 2, [["i-patatas", 120], ["i-huevo", 1], ["i-cebolla", 20], ["i-aceite", 15]]],
-  ["p-t-montadito", "Montadito de lomo", "tapa", "Tapas calientes", 2.5, [["i-pan-tosta", 1], ["i-lomo", 50]]],
-  ["p-t-chorizo", "Chorizo frito", "tapa", "Tapas calientes", 2.5, [["i-chorizo", 80]]],
-  ["p-t-ensaladilla", "Ensaladilla rusa", "tapa", "Tapas frías", 2.5, [["i-ensaladilla", 120]]],
-  ["p-t-aceitunas", "Aceitunas aliñadas", "tapa", "Tapas frías", 1.5, [["i-aceitunas", 60]]],
-  ["p-t-manchego", "Queso manchego", "tapa", "Tapas frías", 2.5, [["i-queso-manchego", 50]]],
-  ["p-t-boquerones", "Boquerones en vinagre", "tapa", "Tapas frías", 2.5, [["i-boquerones", 60]]],
+  // Tapas (no llevan precio de venta: el precio es 0 y solo cocina las puede pedir)
+  ["p-t-empanadilla", "Empanadilla de atún", "tapa", "Tapas calientes", 0, [["i-empanadillas", 2]]],
+  ["p-t-alitas", "Alitas de pollo (tapa)", "tapa", "Tapas calientes", 0, [["i-alitas", 200], ["i-aceite", 20]]],
+  ["p-t-bravas", "Patatas bravas (tapa)", "tapa", "Tapas calientes", 0, [["i-patatas", 200], ["i-salsa-brava", 40], ["i-aceite", 30]]],
+  ["p-t-tortilla", "Tortilla de patatas", "tapa", "Tapas calientes", 0, [["i-patatas", 120], ["i-huevo", 1], ["i-cebolla", 20], ["i-aceite", 15]]],
+  ["p-t-montadito", "Montadito de lomo", "tapa", "Tapas calientes", 0, [["i-pan-tosta", 1], ["i-lomo", 50]]],
+  ["p-t-chorizo", "Chorizo frito", "tapa", "Tapas calientes", 0, [["i-chorizo", 80]]],
+  ["p-t-ensaladilla", "Ensaladilla rusa", "tapa", "Tapas frías", 0, [["i-ensaladilla", 120]]],
+  ["p-t-aceitunas", "Aceitunas aliñadas", "tapa", "Tapas frías", 0, [["i-aceitunas", 60]]],
+  ["p-t-manchego", "Queso manchego", "tapa", "Tapas frías", 0, [["i-queso-manchego", 50]]],
+  ["p-t-boquerones", "Boquerones en vinagre", "tapa", "Tapas frías", 0, [["i-boquerones", 60]]],
+];
+
+/* ---------- Bebidas iniciales ---------- */
+// Bebidas que se venden tal cual se compran (1 unidad del paquete por venta).
+// [id, nombre, categoría, precio de venta (€), unidades por paquete, precio del paquete (€), alérgenos]
+const SENCILLAS = [
+  ["b-botellin-estrella", "Botellín Estrella Galicia", "Cervezas y vinos", 1.8, 24, 10.88, ["Gluten", "Sulfitos"]],
+  ["b-botellin-estrella-singluten", "Botellín Estrella Galicia sin gluten", "Cervezas y vinos", 1.5, 24, 15.72, ["Sulfitos"]],
+  ["b-botellin-mahou", "Botellín Mahou", "Cervezas y vinos", 1.8, 24, 11.48, ["Gluten", "Sulfitos"]],
+  ["b-botellin-mahou-sinalcohol", "Botellín Mahou sin alcohol", "Cervezas y vinos", 1.8, 24, 12.45, ["Gluten", "Sulfitos"]],
+  ["b-mixta", "Mixta 25 cl", "Cervezas y vinos", 1.8, 24, 14.54, ["Gluten", "Sulfitos"]],
+  ["b-radler", "Radler 25 cl", "Cervezas y vinos", 1.8, 24, 13.78, ["Gluten", "Sulfitos"]],
+  ["b-tinto-verano", "Tinto de verano 27.5 cl", "Cervezas y vinos", 2, 24, 24.99, ["Sulfitos"]],
+  ["b-tinto-verano-sinalcohol", "Tinto de verano sin alcohol 27.5 cl", "Cervezas y vinos", 2, 24, 24.99, ["Sulfitos"]],
+  ["b-aquarius-limon", "Aquarius de limón 33 cl", "Refrescos", 2.5, 24, 22.08, []],
+  ["b-aquarius-naranja", "Aquarius de naranja 33 cl", "Refrescos", 2.5, 24, 22.08, []],
+  ["b-agua-1l", "Botella agua 1l", "Refrescos", 1.5, 6, 4.12, []],
+  ["b-cocacola", "Cocacola 33 cl", "Refrescos", 2.5, 24, 19.78, []],
+  ["b-cocacola-zero", "Cocacola zero 33 cl", "Refrescos", 2.5, 24, 19.78, []],
+  ["b-cocacola-zerozero", "Cocacola zero zero 33 cl", "Refrescos", 2.5, 24, 19.78, []],
+  ["b-fanta-limon", "Fanta de limón 33 cl", "Refrescos", 2.5, 24, 16.93, []],
+  ["b-fanta-naranja", "Fanta de naranja 33 cl", "Refrescos", 2.5, 24, 16.93, []],
+  ["b-fuze-limon", "Fuze tea de limón 33 cl", "Refrescos", 2.5, 24, 13.06, []],
+  ["b-fuze-maracuya", "Fuze tea de maracuyá 33 cl", "Refrescos", 2.5, 24, 13.06, []],
+  ["b-redbull", "Red Bull 25 cl", "Refrescos", 2, 24, 27.58, []],
+  ["b-zumo-melocoton", "Zumo de melocotón 200 ml", "Zumos", 1.5, 24, 13.13, []],
+  ["b-zumo-naranja", "Zumo de naranja 200 ml", "Zumos", 1.5, 24, 13.13, []],
+  ["b-zumo-pina", "Zumo de piña 200 ml", "Zumos", 1.5, 24, 13.13, []],
+  ["b-zumo-uva", "Zumo de uva 200 ml", "Zumos", 1.5, 24, 13.13, []],
+];
+
+// Alcohol, café y leche: se compran por botella / paquete y cada venta gasta una cantidad (ml, g…).
+// OJO: precios de paquete, cantidades y precios de venta de este bloque son ESTIMACIONES: ajústalos en Almacén y en Bebidas.
+// [id, nombre, unidad en la que se gasta, unidades por paquete, precio del paquete (€), alérgenos]
+const OTROS_INSUMOS = [
+  ["b-ron", "Ron", "ml", 700, 14.5, []],
+  ["b-ginebra", "Ginebra", "ml", 700, 13, []],
+  ["b-vodka", "Vodka", "ml", 700, 12, []],
+  ["b-whisky", "Whisky", "ml", 700, 14, []],
+  ["b-brandy", "Brandy", "ml", 700, 11, []],
+  ["b-tequila", "Tequila", "ml", 700, 13, []],
+  ["b-licor-mora", "Licor de mora", "ml", 1000, 9, []],
+  ["b-licor-hierbas", "Licor de hierbas", "ml", 1000, 10, []],
+  ["b-pacharan", "Pacharán", "ml", 1000, 9, []],
+  ["b-orujo", "Orujo", "ml", 700, 8, []],
+  ["b-anis", "Anís", "ml", 1000, 9, []],
+  ["b-vermut", "Vermut", "ml", 1000, 7, ["Sulfitos"]],
+  ["b-cafe", "Café molido", "g", 1000, 14, []],
+  ["b-leche", "Leche entera", "ml", 6000, 5.7, ["Lácteos"]],
+  ["b-leche-sinlactosa", "Leche sin lactosa", "ml", 6000, 7.5, ["Lácteos"]],
+  ["b-cacao", "Cacao en polvo", "g", 900, 5.5, ["Lácteos"]],
+  ["b-infusion", "Infusión (bolsita)", "ud", 25, 3.5, []],
+];
+// [id, nombre, categoría, precio de venta (€), [[ingrediente, cantidad por unidad vendida], ...]]
+const OTROS_PRODUCTOS = [
+  ["p-b-ron", "Ron", "Bebidas alcohólicas", 3, [["b-ron", 50]]],
+  ["p-b-ginebra", "Ginebra", "Bebidas alcohólicas", 3, [["b-ginebra", 50]]],
+  ["p-b-vodka", "Vodka", "Bebidas alcohólicas", 3, [["b-vodka", 50]]],
+  ["p-b-whisky", "Whisky", "Bebidas alcohólicas", 3, [["b-whisky", 50]]],
+  ["p-b-brandy", "Brandy", "Bebidas alcohólicas", 2.5, [["b-brandy", 50]]],
+  ["p-b-tequila", "Tequila", "Bebidas alcohólicas", 3, [["b-tequila", 50]]],
+  ["p-b-licor-mora", "Licor de mora", "Bebidas alcohólicas", 2, [["b-licor-mora", 50]]],
+  ["p-b-licor-hierbas", "Licor de hierbas", "Bebidas alcohólicas", 2, [["b-licor-hierbas", 50]]],
+  ["p-b-pacharan", "Pacharán", "Bebidas alcohólicas", 2, [["b-pacharan", 50]]],
+  ["p-b-orujo", "Orujo", "Bebidas alcohólicas", 2, [["b-orujo", 50]]],
+  ["p-b-anis", "Anís", "Bebidas alcohólicas", 2, [["b-anis", 50]]],
+  ["p-b-vermut", "Vermut", "Bebidas alcohólicas", 2, [["b-vermut", 100]]],
+  ["p-b-cafe-solo", "Café solo", "Cafés y leche", 1.3, [["b-cafe", 7]]],
+  ["p-b-cafe-cortado", "Café cortado", "Cafés y leche", 1.4, [["b-cafe", 7], ["b-leche", 40]]],
+  ["p-b-cafe-leche", "Café con leche", "Cafés y leche", 1.5, [["b-cafe", 7], ["b-leche", 120]]],
+  ["p-b-cafe-leche-sinlactosa", "Café con leche sin lactosa", "Cafés y leche", 1.6, [["b-cafe", 7], ["b-leche-sinlactosa", 120]]],
+  ["p-b-leche", "Vaso de leche", "Cafés y leche", 1.3, [["b-leche", 200]]],
+  ["p-b-colacao", "Cola Cao", "Cafés y leche", 1.8, [["b-leche", 200], ["b-cacao", 15]]],
+  ["p-b-infusion", "Infusión", "Cafés y leche", 1.3, [["b-infusion", 1]]],
+];
+
+// Mismo formato que INSUMOS_INICIALES / PRODUCTOS_INICIALES (los ids de cada bebida sencilla coinciden en artículo y producto).
+export const BEBIDAS_INSUMOS_INICIALES = [
+  ...SENCILLAS.map(([id, nombre, , , uds, pack, alerg]) => [id, nombre, "ud", uds, pack, alerg]),
+  ...OTROS_INSUMOS,
+];
+export const BEBIDAS_PRODUCTOS_INICIALES = [
+  ...SENCILLAS.map(([id, nombre, cat, precio]) => [id, nombre, "bebida", cat, precio, [[id, 1]]]),
+  ...OTROS_PRODUCTOS.map(([id, nombre, cat, precio, receta]) => [id, nombre, "bebida", cat, precio, receta]),
 ];
