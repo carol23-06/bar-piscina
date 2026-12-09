@@ -10,17 +10,17 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
 // El dinero se guarda en céntimos para evitar errores de redondeo.
 const ALERGENOS = ["Gluten", "Crustáceos", "Huevo", "Pescado", "Cacahuetes", "Soja", "Lácteos", "Frutos de cáscara", "Apio", "Mostaza", "Sésamo", "Sulfitos", "Altramuces", "Moluscos"];
-const S = { insumos: [], productos: [], cuentas: [], pendientes: [], pedidos: [], fiados: [], movimientos: [], compras: [], mesas: 8, listo: {} };
+const S = { insumos: [], productos: [], cuentas: [], pendientes: [], pedidos: [], fiados: [], movimientos: [], compras: [], reservas: [], mesas: 8, listo: {} };
 let pendVistos = null, audio = null;
 let vista = null, perfil = null, cuentaId = null, dia = hoy(), unsubs = [], unsubCaja = null, borrador = {};
 // Cada dispositivo entra con su cuenta (correo en USUARIOS) y solo ve y carga lo suyo.
 // Los permisos de verdad están en firestore.rules; esto solo ordena la pantalla.
 const PERFIL = {
   cocina:  { inicio: "pendientes", vistas: ["pendientes", "mesas", "stock", "fiados"], datos: ["insumos", "productos", "cuentas", "pendientes", "pedidos", "fiados", "config", "compras"] },
-  sala:    { inicio: "mesas", vistas: ["mesas", "productos", "fiados"], datos: ["insumos", "productos", "cuentas", "pendientes", "pedidos", "fiados", "config", "compras"] },
-  gestion: { inicio: "bebidas", vistas: ["bebidas", "comidas", "tapas", "almacen", "compras", "caja", "fiados"], datos: ["insumos", "productos", "fiados", "caja", "compras"] },
+  sala:    { inicio: "mesas", vistas: ["mesas", "productos", "fiados"], datos: ["insumos", "productos", "cuentas", "pendientes", "pedidos", "fiados", "config", "compras", "reservas"] },
+  gestion: { inicio: "bebidas", vistas: ["bebidas", "comidas", "tapas", "almacen", "compras", "caja", "reservas", "fiados"], datos: ["insumos", "productos", "fiados", "caja", "compras", "reservas"] },
 };
-const TITULOS = { mesas: "Mesas", pendientes: "Pendientes", stock: "Stock y avisos", fiados: "Fiados", productos: "Carta", bebidas: "Bebidas", comidas: "Comidas", tapas: "Tapas", almacen: "Almacén", compras: "Compras", caja: "Caja" };
+const TITULOS = { mesas: "Mesas", pendientes: "Pendientes", stock: "Stock y avisos", fiados: "Fiados", productos: "Carta", bebidas: "Bebidas", comidas: "Comidas", tapas: "Tapas", almacen: "Almacén", compras: "Compras", caja: "Caja", reservas: "Reservas" };
 const desplegados = new Set();
 // Comidas y bebidas: en Gestión solo se cambia el precio de venta y las cantidades que lleva cada unidad. Aquí se guardan los cambios sin guardar de cada tarjeta.
 const ed = {};
@@ -181,6 +181,7 @@ onAuthStateChanged(auth, (user) => {
     pedidos: () => col("pedidos", query(collection(db, "pedidos"), where("abierta", "==", true))),
     fiados: () => col("fiados", collection(db, "fiados")),
     compras: () => col("compras", collection(db, "compras")),
+    reservas: () => col("reservas", collection(db, "reservas")),
     config: () => escuchar(doc(db, "config", "general"), (s) => { S.mesas = s.data()?.mesas ?? 8; pintar(); }),
     caja: () => verDia(hoy()),
   };
@@ -210,7 +211,7 @@ function pintar() {
   $("#titulo").textContent = vista === "mesas" ? "Piscina de Albendea" : TITULOS[vista];
   document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === vista));
   const c = S.cuentas.find((x) => x.id === cuentaId);
-  const vistas = { mesas: vMesas, pendientes: vPendientes, stock: vStock, fiados: vFiados, productos: vProductos, bebidas: vBebidas, comidas: () => vCarta("comida"), tapas: () => vCarta("tapa"), almacen: vAlmacen, compras: vCompras, caja: vCaja };
+  const vistas = { mesas: vMesas, pendientes: vPendientes, stock: vStock, fiados: vFiados, productos: vProductos, bebidas: vBebidas, comidas: () => vCarta("comida"), tapas: () => vCarta("tapa"), almacen: vAlmacen, compras: vCompras, caja: vCaja, reservas: vReservas };
   $("#main").innerHTML = c ? vCuenta(c) : vistas[vista]();
 }
 function tarjetaCuenta(c) {
@@ -249,10 +250,46 @@ function sincronizarCarta() {
     if (n) b.commit().catch((e) => console.warn("No se ha podido actualizar la carta de clientes", e));
   }, 2500);
 }
+/* ---------- Reservas (sala y gestión) ---------- */
+const fechaBonita = (f) => new Date(f + "T12:00:00").toLocaleDateString("es-ES", { weekday: "short", day: "numeric", month: "short" });
+function vReservas() {
+  const orden = (a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora);
+  const hoyF = hoy(), prox = S.reservas.filter((r) => r.fecha >= hoyF).sort(orden), pasadas = S.reservas.filter((r) => r.fecha < hoyF).sort((a, b) => orden(b, a));
+  const tarjeta = (r) => `<div class="card row"><span><b>${esc(r.hora)}</b> · ${esc(r.nombre)}<small>${esc(fechaBonita(r.fecha))} · ${r.personas} ${r.personas === 1 ? "persona" : "personas"}</small></span><button data-a="editarreserva" data-id="${esc(r.id)}">Editar</button><button class="d" data-a="borrarreserva" data-id="${esc(r.id)}">Eliminar</button></div>`;
+  return `<p><button class="p" data-a="nuevareserva">+ Nueva reserva</button></p><h2>Próximas reservas</h2>${prox.map(tarjeta).join("") || "<p>No hay reservas.</p>"}${pasadas.length ? `<details data-id="reservas-pasadas" ${desplegados.has("reservas-pasadas") ? "open" : ""}><summary>Reservas pasadas (${pasadas.length})</summary>${pasadas.map(tarjeta).join("")}</details>` : ""}`;
+}
+// Cuando llegan: se les asigna una mesa libre, se abre su cuenta y la reserva desaparece de la lista (también en Gestión).
+function llegadaReserva(r) {
+  if (!r) return;
+  const libres = [];
+  for (let n = 1; n <= S.mesas; n++) if (!S.cuentas.some((c) => c.mesa === n)) libres.push(n);
+  if (!libres.length) return toast("No hay mesas libres");
+  formulario(`${r.nombre} · ${r.personas} ${r.personas === 1 ? "persona" : "personas"}`, `<label>Asignar mesa<select name="mesa" required>${libres.map((n) => `<option value="${n}">Mesa ${n}</option>`).join("")}</select></label>`, (v) => {
+    const n = Number(v.mesa);
+    if (S.cuentas.some((c) => c.mesa === n)) { toast(`La mesa ${n} ya está ocupada`); return false; }
+    const ref = nuevo("cuentas"), b = writeBatch(db);
+    b.set(ref, { nombre: `Mesa ${n} · ${r.nombre}`, mesa: n, estado: "abierta", total: 0, creada: Date.now() });
+    b.delete(doc(db, "reservas", r.id));
+    guardar(b.commit()); toast(`${r.nombre}: mesa ${n}`);
+  });
+}
+function formReserva(r) {
+  formulario(r ? "Editar reserva" : "Nueva reserva",
+    campo("nombre", "Nombre", r?.nombre || "", 'maxlength="60"') + campo("personas", "Número de clientes", r?.personas || "", 'type="number" min="1" max="200" inputmode="numeric"')
+    + campo("fecha", "Día", r?.fecha || hoy(), 'type="date"') + campo("hora", "Hora de llegada", r?.hora || "", 'type="time"'), (v) => {
+    const personas = Number(v.personas), nombre = v.nombre.trim();
+    if (!nombre || !(Number.isInteger(personas) && personas >= 1) || !v.fecha || !v.hora) { toast("Revisa los datos"); return false; }
+    const d = { nombre, personas, fecha: v.fecha, hora: v.hora };
+    guardar(r ? setDoc(doc(db, "reservas", r.id), d, { merge: true }) : setDoc(nuevo("reservas"), { ...d, creada: Date.now() }));
+    toast("Reserva guardada");
+  });
+}
 function vMesas() {
   // Cocina solo ve las mesas con cuenta abierta, para marcar lo servido y apuntar tapas (sin cobrar ni abrir mesas).
   if (perfil === "cocina") return avisosInsumos() + `<h2>Mesas con cuenta</h2><div class="grid">${S.cuentas.map(tarjetaCuenta).join("") || "<p>No hay mesas con cuenta abierta.</p>"}</div>`;
-  let h = avisosInsumos() + '<div class="grid">';
+  const rh = S.reservas.filter((r) => r.fecha === hoy()).sort((a, b) => a.hora.localeCompare(b.hora));
+  const reservasHoy = rh.length ? `<div class="card aviso"><h2>Hoy hay ${rh.length === 1 ? "1 reserva" : rh.length + " reservas"}</h2>${rh.map((r) => `<div class="row"><span><b>${esc(r.hora)}</b> · ${esc(r.nombre)}<small>${r.personas} ${r.personas === 1 ? "persona" : "personas"}</small></span><button class="p" data-a="llego" data-id="${esc(r.id)}">Ha llegado</button></div>`).join("")}</div>` : "";
+  let h = avisosInsumos() + reservasHoy + '<div class="grid">';
   for (let n = 1; n <= S.mesas; n++) {
     const cs = S.cuentas.filter((c) => c.mesa === n);
     h += cs.length ? cs.map(tarjetaCuenta).join("") : `<button data-a="ocupar" data-n="${n}"><b>Mesa ${n}</b><small>Libre</small></button>`;
@@ -824,6 +861,10 @@ $("#main").onclick = (e) => {
     comprarprod: () => comprarProducto(por(S.productos)),
     quitarcompra: () => guardar(deleteDoc(doc(db, "compras", id))),
     sin: () => quitarIngredientes(por(S.productos)),
+    llego: () => llegadaReserva(por(S.reservas)),
+    nuevareserva: () => formReserva(null),
+    editarreserva: () => formReserva(por(S.reservas)),
+    borrarreserva: () => { const r = por(S.reservas); if (r && confirm(`¿Eliminar la reserva de ${r.nombre}?`)) guardar(deleteDoc(doc(db, "reservas", r.id))); },
     renombrar: () => renombrarProd(por(S.productos)),
     borrarprod: () => borrarProd(por(S.productos)),
     reset: ponerACero,
