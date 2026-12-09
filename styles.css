@@ -38,7 +38,10 @@ h2[id^=cat-]{scroll-margin-top:60px}
 /* Bebidas / Comidas / Tapas */
 h2.tipo{font-size:20px;margin:26px 0 4px;padding-bottom:4px;border-bottom:3px solid var(--a);color:var(--a)}
 h3{font-size:15px;margin:16px 0 6px;color:var(--m);text-transform:uppercase;letter-spacing:.04em}
-[id^=tipo-]{scroll-margin-top:60px}
+[id^=tipo-],[id^=sub-],[id^=alm-],[id^=st-],[id^=av-]{scroll-margin-top:60px}
+.chips.subchips{position:static;padding:2px 0 6px;background:none}
+.edprod .ing{margin:2px 0}.edprod .ing input{width:110px;flex:none}.edprod .ing .u{width:34px}
+.edprod .res{margin:8px 0}
 .sub{margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1}
 .card details{width:100%}
 .check{font-size:16px}

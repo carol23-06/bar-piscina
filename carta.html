@@ -24,6 +24,13 @@ html{scroll-behavior:smooth}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0}
 .chips a{flex:0 0 auto;padding:8px 16px;border-radius:99px;background:#fff;color:#0369a1;text-decoration:none;font-size:16px;border:1px solid #bae6fd}
 .p{background:#fff;border-radius:12px;padding:14px;margin-bottom:8px;display:flex;justify-content:space-between;gap:12px}
+.p.agotado{opacity:.6}
+.p.agotado b{text-decoration:line-through}
+small.ag{color:#b91c1c;font-weight:700;font-size:15px}
+small.nota{margin:-2px 0 10px;font-size:15px}
+details{margin-top:6px;font-size:15px}
+summary{cursor:pointer;color:#0369a1;padding:4px 0}
+details ul{margin:4px 0 2px;padding-left:20px;color:#475569}
 small{display:block;color:#475569;font-size:14px}
 button{display:block;margin:24px auto;font:inherit;padding:12px 24px;border:0;border-radius:10px;background:#0369a1;color:#fff}
 footer{text-align:center;color:#475569;font-size:14px}
@@ -61,30 +68,60 @@ const tipoDe = (p) => {
   const c = (p.categoria || "").toLowerCase();
   if (/tapa/.test(c)) return "tapa";
   if (/bebida|cerveza|vino|refresco|zumo|caf[eé]|agua|copa|licor/.test(c)) return "bebida";
-  if (/bocadillo|bocata|raci[oó]n|hamburgues|helado|postre|comida|tosta|plato/.test(c)) return "comida";
+  if (/bocadillo|bocata|s[aá]ndwich|sandwich|raci[oó]n|hamburgues|helado|postre|comida|tosta|plato/.test(c)) return "comida";
   return (p.receta?.length || 0) > 1 ? "comida" : "bebida";
 };
 const BASE = {
   bebida: ["Cervezas y vinos", "Refrescos", "Zumos", "Bebidas alcohólicas", "Cafés e infusiones", "Otros"],
-  comida: ["Bocadillos y tostas", "Hamburguesas", "Raciones", "Helados y postres", "Otros"],
+  comida: ["Raciones", "Bocadillos y sándwiches", "Hamburguesas", "Tostas", "Helados y postres", "Otros"],
   tapa: ["Tapas frías", "Tapas calientes", "Otros"],
 };
 const catDe = (p) => (p.categoria || "").trim() || "Otros";
+// Avisos que se ven bajo el título de cada categoría.
+const NOTAS = {
+  "Bocadillos y sándwiches": "No incluyen patatas. Extras: queso y huevo (0,50 € cada uno).",
+  "Tostas": "No incluyen patatas.",
+  "Hamburguesas": "Vienen con patatas. A elegir de pollo o de ternera. Extras: queso y huevo (0,50 € cada uno).",
+};
+const CARNES = ["Carne picada de ternera", "Carne picada de pollo"];
+// Hamburguesas: "X de pollo" y "X de ternera" salen como un solo producto (normal, premium).
+const juntar = (l) => {
+  const out = [], grupos = {};
+  l.forEach((p) => {
+    const m = catDe(p) === "Hamburguesas" && p.nombre.match(/^(.*) de (pollo|ternera)$/i);
+    if (!m) return out.push(p);
+    let g = grupos[m[1]];
+    if (!g) { g = grupos[m[1]] = { ...p, nombre: m[1], ingredientes: [], alergenos: [], _n: 0, _ag: [] }; out.push(g); }
+    g._n++; if (p.agotado) g._ag.push(m[2].toLowerCase());
+    g.alergenos = [...new Set([...g.alergenos, ...(p.alergenos || [])])].sort((a, b) => a.localeCompare(b));
+    g.ingredientes = [...new Set([...g.ingredientes, ...(p.ingredientes || []).map((x) => (CARNES.includes(x) ? "Carne de pollo o de ternera (a elegir)" : x))])];
+    g.precio = Math.max(g.precio, p.precio);
+    g.agotado = g._ag.length === g._n;
+    g.parcial = g._ag.length && !g.agotado ? g._ag : null;
+  });
+  return out.sort((a, b) => a.nombre.localeCompare(b.nombre));
+};
+// Se da por hecho: el pan de los bocadillos y sándwiches, y el aceite en bocadillos, tostas y huevos rotos.
+const DE_SOBRA = ["Pan de bocadillo", "Pan de molde (rebanada)"];
+const ingVis = (p) => (p.ingredientes || []).filter((x) => !DE_SOBRA.includes(x) && !(x === "Aceite de oliva" && (["Bocadillos y sándwiches", "Tostas"].includes(catDe(p)) || /huevos rotos/i.test(p.nombre))));
+// Raciones: solo la ensalada y los huevos rotos enseñan sus ingredientes.
+const verIng = (p) => ingVis(p).length && (catDe(p) !== "Raciones" || /ensalada|huevos rotos/i.test(p.nombre));
 const rango = (c, t) => (c === "Otros" ? 999 : BASE[t].includes(c) ? BASE[t].indexOf(c) : 100);
 
 try {
   const s = await getDocs(collection(getFirestore(initializeApp(firebaseConfig)), "productos"));
   const ps = s.docs.map((d) => d.data()).sort((a, b) => a.nombre.localeCompare(b.nombre));
-  const tipos = Object.keys(TIPOS).filter((t) => ps.some((p) => tipoDe(p) === t));
+  // Las tapas no se enseñan a los clientes.
+  const tipos = Object.keys(TIPOS).filter((t) => t !== "tapa" && ps.some((p) => tipoDe(p) === t));
   if (!tipos.length) { tabs.hidden = chips.hidden = true; caja.innerHTML = "<p>Pronto publicaremos la carta.</p>"; }
   else {
     const pintar = (t) => {
-      const l = ps.filter((p) => tipoDe(p) === t);
+      const l = juntar(ps.filter((p) => tipoDe(p) === t));
       const cats = [...new Set(l.map(catDe))].sort((a, b) => rango(a, t) - rango(b, t) || a.localeCompare(b));
       tabs.innerHTML = tipos.length > 1 ? tipos.map((x) => `<button role="tab" data-t="${x}" aria-selected="${x === t}">${TIPOS[x]}</button>`).join("") : "";
       chips.innerHTML = cats.length > 1 ? cats.map((c, i) => `<a href="#c${i}">${esc(c)}</a>`).join("") : "";
       chips.hidden = cats.length < 2;
-      caja.innerHTML = cats.map((c, i) => `<h2 id="c${i}">${esc(c)}</h2>` + l.filter((p) => catDe(p) === c).map((p) => `<div class="p"><span>${esc(p.nombre)}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}</span><b>${eur(p.precio)}</b></div>`).join("")).join("");
+      caja.innerHTML = cats.map((c, i) => `<h2 id="c${i}">${esc(c)}</h2>${NOTAS[c] ? `<small class="nota">${esc(NOTAS[c])}</small>` : ""}` + l.filter((p) => catDe(p) === c).map((p) => `<div class="p${p.agotado ? " agotado" : ""}"><span>${esc(p.nombre)}${p.agotado ? '<small class="ag">Agotado</small>' : p.parcial ? `<small class="ag">Agotada la de ${esc(p.parcial.join(", "))}</small>` : ""}${p.alergenos?.length ? `<small>Alérgenos: ${esc(p.alergenos.join(", "))}</small>` : ""}${t === "comida" && verIng(p) ? `<details><summary>Ingredientes</summary><ul>${ingVis(p).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>` : ""}</span><b>${eur(p.precio)}</b></div>`).join("")).join("");
     };
     tabs.onclick = (e) => { const b = e.target.closest("button[data-t]"); if (b) { pintar(b.dataset.t); scrollTo(0, 0); } };
     pintar(tipos[0]);
