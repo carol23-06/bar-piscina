@@ -752,7 +752,7 @@ function ir(destino) {
   pintar();
 }
 function ponerACero() {
-  formulario("Poner a cero", `<p class="bad">No se puede deshacer. Cerrad la app en el otro dispositivo.</p><label>Qué quieres borrar<select name="que" required><option value="">— elige —</option><option value="ventas">Ventas, cuentas, pedidos y fiados</option><option value="almacen">Unidades en el almacén</option></select></label>${campoClave}`, ({ que, clave }, form) => {
+  formulario("Poner a cero", `<p class="bad">No se puede deshacer. Cerrad la app en el otro dispositivo.</p><label>Qué quieres borrar<select name="que" required><option value="">— elige —</option><option value="ventas">Ventas, cuentas, pedidos y fiados</option><option value="almacen">Unidades en el almacén</option><option value="reservas">Reservas</option></select></label>${campoClave}`, ({ que, clave }, form) => {
     const boton = form.querySelector("button.p");
     boton.disabled = true;
     comprobarClave(clave).then(async (ok) => {
@@ -766,6 +766,8 @@ function ponerACero() {
         if (que === "ventas") {
           const refs = (await Promise.all(["movimientos", "pedidos", "cuentas", "fiados", "compras"].map((c) => getDocsFromServer(collection(db, c))))).flatMap((s) => s.docs.map((d) => d.ref));
           refs.forEach((r) => ops.push((b) => b.delete(r)));
+        } else if (que === "reservas") {
+          (await getDocsFromServer(collection(db, "reservas"))).docs.forEach((d) => ops.push((b) => b.delete(d.ref)));
         } else {
           const [ins, com] = await Promise.all(["insumos", "compras"].map((c) => getDocsFromServer(collection(db, c))));
           ins.docs.forEach((d) => ops.push((b) => b.update(d.ref, { stock: 0 })));
@@ -776,7 +778,7 @@ function ponerACero() {
           ops.slice(i, i + 400).forEach((f) => f(b));
           await b.commit();
         }
-        borrador = {}; desplegados.clear(); $("#dlg").close(); toast(que === "ventas" ? "Ventas a cero" : "Almacén a 0");
+        borrador = {}; desplegados.clear(); $("#dlg").close(); toast(que === "ventas" ? "Ventas a cero" : que === "reservas" ? "Reservas borradas" : "Almacén a 0");
       } catch (e) {
         console.error(e); boton.disabled = false;
         toast(e.code === "permission-denied" ? "Firebase no permite borrar: publica las reglas nuevas." : `No se ha podido borrar (${e.code || e.message})`);
