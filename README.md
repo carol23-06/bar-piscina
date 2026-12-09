@@ -26,7 +26,7 @@ Cada uno entra con su cuenta y solo ve lo suyo:
   - **Comidas** y **Tapas**: la carta viene hecha por categorías (Raciones, Bocadillos y sándwiches, Hamburguesas, Tostas y 10 tapas). La primera vez pulsa **Cargar la carta inicial** (solo añade lo que falte, nunca pisa lo que hayas cambiado). En **Comidas** solo se cambian las **cantidades de cada ingrediente por plato** y el **precio de venta**. Las **Tapas no llevan precio de venta**: solo se ve lo que cuestan, y **solo cocina las ve y las apunta en las mesas** (sala no las ve).
   - **Almacén**: bebidas y comidas por categorías. *Editar* solo cambia el **precio del paquete**, la **cantidad que trae** y **cuándo avisar**.
   - **Compras**: lo que cocina o sala han marcado. *Realizar compra* pregunta **cuántos paquetes** compras y calcula el coste (paquetes × precio del paquete); la deja **En proceso** (sus avisos de stock bajo desaparecen); *Compra recibida* suma al stock las unidades de todos los paquetes.
-  - **Caja** (por día): ventas y ganancias, **Vaciar el almacén** (deja a 0 las unidades de todo y borra las compras por hacer y en proceso, para simular el negocio desde cero) y *Poner los datos a cero* (pide contraseña). Y Fiados.
+  - **Caja** (por día): ventas y ganancias, los **gastos** (coste de lo vendido + compras hechas ese día) y *Poner los datos a cero* (pide contraseña), con dos opciones: ventas, cuentas, pedidos y fiados, o unidades en el almacén (deja a 0 el stock y borra las compras por hacer y en proceso). Y Fiados.
 
 ## 4. En el móvil y la tablet
 Abre la dirección en Chrome > menú > **Instalar aplicación** o **Añadir a pantalla de inicio**.
