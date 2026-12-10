@@ -2,7 +2,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/fireba
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, EmailAuthProvider, reauthenticateWithCredential } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, query, where, writeBatch, setDoc, deleteDoc, increment, getDocsFromServer, disableNetwork, enableNetwork } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-firestore.js";
 import { firebaseConfig, USUARIOS } from "./firebase-config.js";
-import { INSUMOS_INICIALES, PRODUCTOS_INICIALES, BEBIDAS_INSUMOS_INICIALES, BEBIDAS_PRODUCTOS_INICIALES } from "./datos-iniciales.js";
+import { INSUMOS_INICIALES, PRODUCTOS_INICIALES, BEBIDAS_INSUMOS_INICIALES, BEBIDAS_PRODUCTOS_INICIALES, PRODUCTOS_RETIRADOS, INSUMOS_RETIRADOS, RENOMBRADOS } from "./datos-iniciales.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -157,7 +157,7 @@ const decimal = 'inputmode="decimal" pattern="\\s*[0-9]+([.,][0-9]+)?\\s*"';
 
 /* ---------- Sesión y datos en vivo ---------- */
 onAuthStateChanged(auth, (user) => {
-  unsubs.forEach((u) => u()); unsubs = []; pendVistos = null; S.listo = {};
+  unsubs.forEach((u) => u()); unsubs = []; pendVistos = null; S.listo = {}; S.servidor = {}; cartaCargada = false;
   unsubCaja?.(); unsubCaja = null;
   perfil = user ? USUARIOS[user.email.toLowerCase()] : null;
   if (!PERFIL[perfil]) perfil = null;
@@ -172,7 +172,7 @@ onAuthStateChanged(auth, (user) => {
   vista = PERFIL[perfil].inicio;
   $("#nav").innerHTML = PERFIL[perfil].vistas.map((v) => `<button data-v="${v}">${TITULOS[v]}${v === "pendientes" ? ' <b id="npend"></b>' : v === "stock" ? ' <b id="navisos"></b>' : v === "compras" ? ' <b id="ncompras"></b>' : ""}</button>`).join("");
   const escuchar = (ref, fn) => unsubs.push(onSnapshot(ref, fn, () => toast("Sin permiso: revisa las reglas y tu correo.")));
-  const col = (k, ref) => escuchar(ref, (s) => { S[k] = s.docs.map((d) => ({ id: d.id, ...d.data(), ...(k === "pendientes" ? { _local: d.metadata.hasPendingWrites } : {}) })); S.listo[k] = true; if (k === "pendientes") avisarNuevos(); if (k === "insumos" || k === "productos") sincronizarCarta(); pintar(); });
+  const col = (k, ref) => escuchar(ref, (s) => { S[k] = s.docs.map((d) => ({ id: d.id, ...d.data(), ...(k === "pendientes" ? { _local: d.metadata.hasPendingWrites } : {}) })); S.listo[k] = true; if (!s.metadata.fromCache) (S.servidor ||= {})[k] = true; if (k === "pendientes") avisarNuevos(); if (k === "insumos" || k === "productos") { cartaAutomatica(); sincronizarCarta(); } pintar(); });
   const fuentes = {
     insumos: () => col("insumos", collection(db, "insumos")),
     productos: () => col("productos", collection(db, "productos")),
@@ -435,9 +435,7 @@ function vStock() {
 // Precio del paquete, unidades que trae y aviso de stock se cambian en Almacén > Editar.
 function vBebidas() {
   const lista = S.productos.filter((p) => tipoDe(p) === "bebida");
-  const faltan = bebidasFaltantes().productos.length;
-  const cargar = S.listo.productos && S.listo.insumos && faltan ? `<div class="card aviso"><b>Faltan ${faltan} bebidas de la carta inicial.</b><small>Con un toque se añaden con su categoría, precio de venta, paquete de compra y un paquete entero en el almacén (cervezas y vinos, refrescos, zumos, alcohol, cafés y leche). Lo que ya tengas no se toca. Los precios de venta, paquetes y cantidades de alcohol, café y leche son orientativos: ajústalos aquí y en Almacén.</small><button class="p" data-a="cargarbebidas">Cargar las bebidas iniciales</button></div>` : "";
-  return `${cargar}<h2>Beneficio de cada bebida</h2>` + (chipsCat(lista, "bebida") + porCategorias(lista, (p) => tarjetaProd(p, "bebida"), "bebida") || "<p>Todavía no hay nada.</p>");
+  return `<h2>Beneficio de cada bebida</h2>` + (chipsCat(lista, "bebida") + porCategorias(lista, (p) => tarjetaProd(p, "bebida"), "bebida") || "<p>Todavía no hay nada.</p>");
 }
 // Qué bebidas de la carta inicial faltan (por id o por nombre, para no duplicar las que ya metiste a mano).
 const normNombre = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
@@ -447,17 +445,51 @@ function bebidasFaltantes() {
   const insumos = BEBIDAS_INSUMOS_INICIALES.filter(([id]) => usados.has(id) && !S.insumos.some((i) => i.id === id));
   return { productos, insumos };
 }
-function cargarBebidas() {
-  const { productos, insumos } = bebidasFaltantes();
-  if (!productos.length) return toast("Ya está todo");
-  const nuevos = insumos.map(([id, nombre, unidad, uds, precio, alergenos]) => ({ id, nombre, unidad, packUds: uds, packPrecio: Math.round(precio * 100), alergenos }));
-  const b = writeBatch(db);
-  nuevos.forEach(({ id, ...d }) => b.set(doc(db, "insumos", id), { ...d, tipo: "bebida", coste: d.packPrecio / d.packUds, stock: d.packUds, minimo: d.unidad === "ud" ? Math.ceil(d.packUds * 0.2) : +(d.packUds * 0.2).toFixed(2) }));
-  productos.forEach(([id, nombre, tipo, categoria, precio, receta]) => {
-    const r = receta.map(([insumoId, cant]) => ({ insumoId, cant })), todos = [...nuevos, ...S.insumos];
-    b.set(doc(db, "productos", id), { nombre, tipo, categoria, precio: Math.round(precio * 100), receta: r, alergenos: alergenosProd(r, todos), ingredientes: nombresIng(r, todos), agotado: false });
+
+// La carta por defecto aparece sola al entrar (sala o gestión): añade lo que falte, quita lo retirado y aplica los nombres nuevos.
+// Nunca pisa precios ni cantidades que ya hayas cambiado.
+let cartaCargada = false;
+function cartaAutomatica() {
+  if (cartaCargada || !["sala", "gestion"].includes(perfil)) return;
+  if (!S.listo.productos || !S.listo.insumos || !S.servidor?.productos || !S.servidor?.insumos) return;
+  cartaCargada = true;
+  const b = writeBatch(db); let n = 0;
+  // 1) Retirados (brandy, orujo, pacharán y tapas que ya no van): fuera, con sus artículos si no los usa otro producto.
+  const quitar = S.productos.filter((p) => PRODUCTOS_RETIRADOS.includes(p.id));
+  quitar.forEach((p) => b.delete(doc(db, "productos", p.id)));
+  const fuera = new Set(quitar.map((p) => p.id));
+  S.insumos.filter((i) => INSUMOS_RETIRADOS.includes(i.id) && !S.productos.some((p) => !fuera.has(p.id) && p.receta?.some((r) => r.insumoId === i.id))).forEach((i) => {
+    b.delete(doc(db, "insumos", i.id));
+    const c = compraDe(i.id);
+    if (c) { b.delete(doc(db, "compras", c.id)); if (c.gastoId) b.delete(doc(db, "movimientos", c.gastoId)); }
   });
-  guardar(b.commit()); toast(`Añadidas ${productos.length} bebidas a la carta`);
+  n += quitar.length;
+  // 2) Nombres nuevos (solo si el producto aún tiene el nombre antiguo).
+  RENOMBRADOS.forEach(([id, viejo, nuevo]) => { const p = S.productos.find((x) => x.id === id); if (p && p.nombre === viejo) { b.update(doc(db, "productos", id), { nombre: nuevo }); n++; } });
+  // 3) Lo que falte de la carta por defecto.
+  const bf = bebidasFaltantes();
+  const insumos = [
+    ...INSUMOS_INICIALES.filter(([id]) => !S.insumos.some((i) => i.id === id)).map(([id, nombre, unidad, uds, precio, alergenos]) => ({ id, nombre, unidad, packUds: uds, packPrecio: Math.round(precio * 100), alergenos, tipo: "comida" })),
+    ...bf.insumos.map(([id, nombre, unidad, uds, precio, alergenos]) => ({ id, nombre, unidad, packUds: uds, packPrecio: Math.round(precio * 100), alergenos, tipo: "bebida" })),
+  ];
+  insumos.forEach(({ id, ...d }) => b.set(doc(db, "insumos", id), { ...d, coste: d.packPrecio / d.packUds, stock: d.packUds, minimo: d.unidad === "ud" ? Math.ceil(d.packUds * 0.2) : +(d.packUds * 0.2).toFixed(2) }));
+  const todos = [...insumos, ...S.insumos];
+  [...PRODUCTOS_INICIALES.filter(([id]) => !S.productos.some((p) => p.id === id)), ...bf.productos].forEach(([id, nombre, tipo, categoria, precio, receta]) => {
+    const r = receta.map(([insumoId, cant]) => ({ insumoId, cant }));
+    b.set(doc(db, "productos", id), { nombre, tipo, categoria, precio: Math.round(precio * 100), receta: r, alergenos: alergenosProd(r, todos), ingredientes: nombresIng(r, todos), agotado: false }); n++;
+  });
+  if (n || insumos.length) b.commit().catch((e) => { cartaCargada = false; console.warn("No se ha podido cargar la carta por defecto", e); });
+}
+// Tapas manuales: solo nombre y categoría (frías o calientes). No llevan precio de venta ni ingredientes.
+function nuevaTapa() {
+  formulario("Añadir tapa", campo("nombre", "Nombre de la tapa", "", 'maxlength="60"') + selectorCategoria("Tapas calientes", "", "tapa"), (v) => {
+    const nombre = v.nombre.trim();
+    if (!nombre) { toast("Escribe un nombre"); return false; }
+    if (S.productos.some((p) => tipoDe(p) === "tapa" && normNombre(p.nombre) === normNombre(nombre))) { toast("Esa tapa ya existe"); return false; }
+    const categoria = normCat(v.categoriaNueva, "tapa") || v.categoria;
+    guardar(setDoc(nuevo("productos"), { nombre, tipo: "tapa", categoria, precio: 0, receta: [], alergenos: [], ingredientes: [], agotado: false }));
+    toast("Tapa añadida");
+  });
 }
 
 /* ---------- Comidas y tapas ---------- */
@@ -505,10 +537,9 @@ function tarjetaProd(p, tipo) {
 }
 function vCarta(tipo) {
   const lista = S.productos.filter((p) => tipoDe(p) === tipo);
-  const faltan = PRODUCTOS_INICIALES.filter(([id]) => !S.productos.some((p) => p.id === id)).length;
-  const cargar = S.listo.productos && S.listo.insumos && faltan ? `<div class="card aviso"><b>Faltan ${faltan} productos de la carta inicial (comidas y tapas).</b><small>Con un toque se añaden con su categoría, ingredientes, paquetes, un paquete de cada ingrediente en el almacén y los alérgenos. Lo que ya tengas no se toca. Los precios son orientativos: ajústalos aquí y en Almacén.</small><button class="p" data-a="cargarcarta">Cargar la carta inicial</button></div>` : "";
   const titulo = tipo === "tapa" ? "Coste de cada tapa" : "Beneficio de cada comida";
-  return `${cargar}<h2>${titulo}</h2>` + (chipsCat(lista, tipo) + porCategorias(lista, (p) => tarjetaProd(p, tipo), tipo) || "<p>Todavía no hay nada.</p>");
+  const nueva = tipo === "tapa" ? '<p><button class="p" data-a="nuevatapa">+ Añadir tapa</button></p>' : "";
+  return `<h2>${titulo}</h2>${nueva}` + (chipsCat(lista, tipo) + porCategorias(lista, (p) => tarjetaProd(p, tipo), tipo) || "<p>Todavía no hay nada.</p>");
 }
 function guardarProd(id) {
   const p = S.productos.find((x) => x.id === id);
@@ -520,20 +551,6 @@ function guardarProd(id) {
   if (!receta.some((r) => r.cant > 0)) return toast("Tiene que llevar algo de producto");
   guardar(setDoc(doc(db, "productos", id), { precio, receta, alergenos: alergenosProd(receta), ingredientes: nombresIng(receta) }, { merge: true }));
   delete ed[id]; document.activeElement?.blur(); pintar(); toast("Guardado");
-}
-// Añade a la carta y al almacén lo que falte de la carta inicial (sin tocar lo que ya existe).
-function cargarCarta() {
-  const b = writeBatch(db), insumos = INSUMOS_INICIALES.map(([id, nombre, unidad, uds, precio, alergenos]) => ({ id, nombre, unidad, packUds: uds, packPrecio: Math.round(precio * 100), alergenos }));
-  let n = 0;
-  insumos.filter((x) => !S.insumos.some((i) => i.id === x.id)).forEach((x) => {
-    const { id, ...d } = x;
-    b.set(doc(db, "insumos", id), { ...d, tipo: "comida", coste: d.packPrecio / d.packUds, stock: d.packUds, minimo: +(d.packUds * 0.2).toFixed(2) });
-  });
-  PRODUCTOS_INICIALES.filter(([id]) => !S.productos.some((p) => p.id === id)).forEach(([id, nombre, tipo, categoria, precio, receta]) => {
-    const r = receta.map(([insumoId, cant]) => ({ insumoId, cant }));
-    b.set(doc(db, "productos", id), { nombre, tipo, categoria, precio: Math.round(precio * 100), receta: r, alergenos: alergenosProd(r, [...insumos, ...S.insumos]), ingredientes: nombresIng(r, [...insumos, ...S.insumos]), agotado: false }); n++;
-  });
-  guardar(b.commit()); toast(n ? `Añadidos ${n} productos a la carta` : "Ya está todo");
 }
 
 function vCaja() {
@@ -851,9 +868,8 @@ $("#main").onclick = (e) => {
       if (c?.gastoId) b.delete(doc(db, "movimientos", c.gastoId)); // el gasto deja de contar
       guardar(b.commit());
     },
-    cargarcarta: cargarCarta,
+    nuevatapa: nuevaTapa,
     irid: () => document.getElementById(n)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    cargarbebidas: cargarBebidas,
     ir: () => ir(b.dataset.v),
     irtipo: () => document.getElementById(`tipo-${n}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     sonido: () => { sonar(); setTimeout(pintar, 400); },
