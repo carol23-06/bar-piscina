@@ -327,7 +327,7 @@ function avisarNuevos() {
 }
 function vPendientes() {
   const ps = [...S.pendientes].sort((a, b) => a.creado - b.creado);
-  const activar = perfil !== "cocina" ? "" : sonidoListo() ? '<p><button data-a="sonido">🔔 Probar sonido</button></p>' : '<button class="p" data-a="sonido">🔔 Toca aquí para activar el sonido de los pedidos</button>';
+  const activar = perfil !== "cocina" ? "" : sonidoListo() ? "" : '<button class="p" data-a="sonido">🔔 Toca aquí para activar el sonido de los pedidos</button>';
   return (sonidoListo() ? "" : activar) + avisosInsumos() + "<h2>Por servir (el más antiguo primero)</h2>" + (ps.map((p) => {
     const n = p.lineas.reduce((t, l) => t + l.cant, 0);
     return `<div class="card"><details data-id="${p.id}" ${desplegados.has(p.id) ? "open" : ""}><summary><b>${esc(p.etiqueta)}</b> · <span class="${mins(p.creado) >= 10 ? "bad" : ""}">${mins(p.creado)} min</span> · ${n} ${n === 1 ? "producto" : "productos"}</summary><ul>${p.lineas.map((l) => `<li>${l.cant} × ${esc(l.nombre)}${l.sin?.length ? ` <b class="bad">SIN ${l.sin.map(esc).join(", ")}</b>` : ""}</li>`).join("")}</ul></details><button class="p" data-a="servir" data-id="${p.id}">Servido</button></div>`;
@@ -416,7 +416,7 @@ function vAlmacen() {
     const al = alergDe(i);
     return `<div class="card row"><span>${esc(i.nombre)}<small class="${bajo ? "bad" : ""}">Quedan ${cantidad(i)}${bajo ? " · reponer" : ""}</small><small>Paquete: ${sumaUds(pk.uds, esc(i.unidad))} por ${eur(pk.precio)} · coste ${(pk.precio / pk.uds / 100).toLocaleString("es-ES", { maximumFractionDigits: 4 })} € por ${esc(i.unidad)} · aviso en ${i.minimo}</small>${proceso ? `<small class="warn">Compra en proceso: ${c.packs > 1 ? c.packs + " paquetes · " : ""}llegan ${sumaUds(c.uds ?? pk.uds, esc(i.unidad))}</small>` : ""}${al.length ? `<small>Alérgenos: ${esc(al.join(", "))}</small>` : ""}</span>${accion}<button data-a="insumo" data-id="${esc(i.id)}">Editar</button><button class="d" data-a="borrarinsumo" data-id="${esc(i.id)}">Eliminar</button></div>`;
   };
-  return `<h2>Almacén</h2><small>Bebidas y comidas con su stock. En <b>Editar</b> se cambian el nombre, el precio del paquete, las unidades que trae y cuándo avisar. <b>Realizar compra</b> te deja elegir cuántos paquetes compras y calcula el coste; queda <b>En proceso</b> hasta que marques <b>Compra recibida</b> y entonces se suman al stock. Lo que se usa en varias comidas sale en cada una.</small>${agruparInsumos(S.insumos, fila, { pre: "alm" }) || "<p>No hay artículos en el almacén.</p>"}`;
+  return `<h2>Almacén</h2>${agruparInsumos(S.insumos, fila, { pre: "alm" }) || "<p>No hay artículos en el almacén.</p>"}`;
 }
 // Stock y avisos de cocina, en una sola pantalla y solo lectura, por bebidas y comidas y sus categorías. Los límites se cambian en Gestión > Almacén > Editar.
 const cantidad = (i) => `${+i.stock.toFixed(2)} ${esc(i.unidad)}`;
@@ -437,7 +437,7 @@ function vBebidas() {
   const lista = S.productos.filter((p) => tipoDe(p) === "bebida");
   const faltan = bebidasFaltantes().productos.length;
   const cargar = S.listo.productos && S.listo.insumos && faltan ? `<div class="card aviso"><b>Faltan ${faltan} bebidas de la carta inicial.</b><small>Con un toque se añaden con su categoría, precio de venta, paquete de compra y un paquete entero en el almacén (cervezas y vinos, refrescos, zumos, alcohol, cafés y leche). Lo que ya tengas no se toca. Los precios de venta, paquetes y cantidades de alcohol, café y leche son orientativos: ajústalos aquí y en Almacén.</small><button class="p" data-a="cargarbebidas">Cargar las bebidas iniciales</button></div>` : "";
-  return `${cargar}<h2>Beneficio de cada bebida</h2><small>Aquí solo se cambia el precio de venta y la cantidad de producto que lleva cada unidad (ml, g…). El precio del paquete, lo que trae y cuándo avisar se cambian en Almacén > Editar.</small>` + (chipsCat(lista, "bebida") + porCategorias(lista, (p) => tarjetaProd(p, "bebida"), "bebida") || "<p>Todavía no hay nada.</p>");
+  return `${cargar}<h2>Beneficio de cada bebida</h2>` + (chipsCat(lista, "bebida") + porCategorias(lista, (p) => tarjetaProd(p, "bebida"), "bebida") || "<p>Todavía no hay nada.</p>");
 }
 // Qué bebidas de la carta inicial faltan (por id o por nombre, para no duplicar las que ya metiste a mano).
 const normNombre = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
@@ -508,8 +508,7 @@ function vCarta(tipo) {
   const faltan = PRODUCTOS_INICIALES.filter(([id]) => !S.productos.some((p) => p.id === id)).length;
   const cargar = S.listo.productos && S.listo.insumos && faltan ? `<div class="card aviso"><b>Faltan ${faltan} productos de la carta inicial (comidas y tapas).</b><small>Con un toque se añaden con su categoría, ingredientes, paquetes, un paquete de cada ingrediente en el almacén y los alérgenos. Lo que ya tengas no se toca. Los precios son orientativos: ajústalos aquí y en Almacén.</small><button class="p" data-a="cargarcarta">Cargar la carta inicial</button></div>` : "";
   const titulo = tipo === "tapa" ? "Coste de cada tapa" : "Beneficio de cada comida";
-  const ayuda = tipo === "tapa" ? "Las tapas no llevan precio de venta: aquí solo se ve lo que cuesta cada una con el precio de los paquetes del Almacén. Solo cocina puede apuntarlas en las mesas." : "Cambia la cantidad de cada ingrediente que lleva una unidad y el precio de venta. El beneficio se calcula del producto final con el coste de cada ingrediente (precio del paquete entre sus unidades). Los alérgenos se rellenan solos.";
-  return `${cargar}<h2>${titulo}</h2><small>${ayuda}</small>` + (chipsCat(lista, tipo) + porCategorias(lista, (p) => tarjetaProd(p, tipo), tipo) || "<p>Todavía no hay nada.</p>");
+  return `${cargar}<h2>${titulo}</h2>` + (chipsCat(lista, tipo) + porCategorias(lista, (p) => tarjetaProd(p, tipo), tipo) || "<p>Todavía no hay nada.</p>");
 }
 function guardarProd(id) {
   const p = S.productos.find((x) => x.id === id);
@@ -553,8 +552,8 @@ function vCaja() {
   }));
   const productos = Object.entries(det).sort((a, b) => b[1].venta - a[1].venta).map(([nombre, d]) => `<div class="card row"><span>${d.cant} × ${esc(nombre)}<small>Vendido ${eur(d.venta)}${d.sinCoste ? "" : ` · me cuesta ${eur(d.coste)}`}</small></span>${d.sinCoste ? "" : `<b class="${d.venta - d.coste >= 0 ? "good" : "bad"}">${eur(d.venta - d.coste)}</b>`}</div>`).join("");
   return `<label>Día<input type="date" id="dia" value="${dia}"></label>
-  <div class="card"><h2>Ganancia del día</h2>${fila("Vendido", vendido)}${fila("Lo que me cuesta lo vendido", coste)}${fila("<b>Saco ganado</b>", ganado, ganado >= 0 ? "good" : "bad")}${fila("Gastos (compras al almacén)", gastos)}<small>Ganado = vendido − coste de los ingredientes vendidos. Los gastos son lo que pagas en compras ese día (se apuntan al pulsar Realizar compra) y no se restan otra vez del ganado, porque ese dinero ya es el coste de lo que vendes. Incluye lo dejado a deber. Si un artículo no tiene el coste puesto, cuenta como 0 €.</small></div>
-  <div class="card">${fila("Efectivo", por("efectivo"))}${fila("Tarjeta", por("tarjeta"))}${fila("Bizum", por("bizum"))}${fila("Dejado a deber", por("fiado"))}<small>Incluye ${eur(suma(cobros))} de fiados cobrados.</small></div>
+  <div class="card"><h2>Ganancia del día</h2>${fila("Vendido", vendido)}${fila("Coste de los productos vendidos", coste)}${fila("Compras a distribuidores", gastos)}${fila("<b>Beneficio</b>", ganado, ganado >= 0 ? "good" : "bad")}</div>
+  <div class="card">${fila("Efectivo", por("efectivo"))}${fila("Tarjeta", por("tarjeta"))}${fila("Bizum", por("bizum"))}${fila("Dejado a deber", por("fiado"))}</div>
   ${productos ? `<h2>Por producto</h2>${productos}` : ""}
   <p><button class="d" data-a="reset">Poner los datos a cero</button></p>`;
 }
@@ -704,7 +703,7 @@ function vCompras() {
   const proc = l.filter((c) => c.estado === "enproceso"), pend = l.filter((c) => c.estado !== "enproceso");
   const pendiente = (c) => { const i = S.insumos.find((x) => x.id === c.id), pk = i && packDe(i); return `<div class="card row"><span>${esc(c.nombre)}<small>${i ? `Quedan ${cantidad(i)} · paquete de ${sumaUds(pk.uds, esc(i.unidad))} por ${eur(pk.precio)}` : "Artículo borrado del almacén"}</small></span>${i ? `<button class="p" data-a="realizar" data-id="${esc(c.id)}">Realizar compra</button>` : ""}<button class="d" data-a="quitarcompra" data-id="${esc(c.id)}">Quitar</button></div>`; };
   const enProc = (c) => `<div class="card row"><span>${esc(c.nombre)}<small class="warn">En proceso · ${c.packs > 1 ? c.packs + " paquetes · " : ""}llegan ${sumaUds(c.uds, esc(c.unidad))} · ${eur(c.importe || 0)}</small></span><button class="p" data-a="recibida" data-id="${esc(c.id)}">Compra recibida</button><button class="d" data-a="cancelarcompra" data-id="${esc(c.id)}">Cancelar</button></div>`;
-  return `<h2>Por comprar</h2>${pend.map(pendiente).join("") || "<p>No hay nada por comprar.</p>"}<h2>En proceso${proc.length ? ` · ${eur(proc.reduce((t, c) => t + (c.importe || 0), 0))}` : ""}</h2>${proc.map(enProc).join("") || "<p>No hay compras en proceso.</p>"}<small>Realizar compra te deja elegir cuántos paquetes compras (el coste es el precio del paquete por el número de paquetes) y la deja En proceso (los avisos de ese artículo se quitan). Compra recibida suma al stock las unidades de todos los paquetes. El precio y las unidades del paquete se cambian en Almacén > Editar.</small>`;
+  return `<h2>Por comprar</h2>${pend.map(pendiente).join("") || "<p>No hay nada por comprar.</p>"}<h2>En proceso${proc.length ? ` · ${eur(proc.reduce((t, c) => t + (c.importe || 0), 0))}` : ""}</h2>${proc.map(enProc).join("") || "<p>No hay compras en proceso.</p>"}`;
 }
 // Se elige cuántos paquetes se compran (cada uno trae las unidades y cuesta el precio que tenga en Almacén). Hasta que llega, la compra queda "En proceso".
 function realizarCompra(i) {
