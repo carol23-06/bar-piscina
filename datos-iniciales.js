@@ -1,14 +1,12 @@
-// Carta inicial: comidas y tapas con sus ingredientes. Se carga con un botón en Gestión > Comidas / Tapas
-// y solo añade lo que falte (nunca pisa precios ni cantidades que ya hayas cambiado).
-// OJO: los precios de paquete, cantidades por plato y precios de venta son ESTIMACIONES para empezar.
-// Se corrigen desde la app: Almacén > Editar (paquete) y Comidas / Tapas (cantidades y precio de venta).
+// Carta inicial: comidas, bebidas y tapas con sus ingredientes.
 
+// Ingredientes individuales
 // [id, nombre, unidad en la que se gasta, unidades por paquete, precio del paquete (€), alérgenos]
 export const INSUMOS_INICIALES = [
   // Hamburguesas (y lo que comparten con bocadillos y raciones)
   ["i-pan-hamburguesa", "Pan de hamburguesa", "ud", 12, 4.2, ["Gluten", "Sésamo"]],
-  ["i-carne-ternera", "Carne picada de ternera", "g", 1000, 11, []],
-  ["i-carne-pollo", "Carne picada de pollo", "g", 1000, 8, []],
+  ["i-carne-ternera", "Carne de hamburguesa de ternera", "g", 1000, 11, []],
+  ["i-carne-pollo", "Carne de hamburguesa de pollo", "g", 1000, 8, []],
   ["i-bacon", "Bacon en lonchas", "g", 1000, 11, []],
   ["i-queso-lonchas", "Queso en lonchas", "ud", 100, 12, ["Lácteos"]],
   ["i-lechuga", "Lechuga", "g", 3000, 6.6, []],
@@ -18,8 +16,8 @@ export const INSUMOS_INICIALES = [
   ["i-mayonesa", "Mayonesa", "g", 2000, 8, ["Huevo"]],
   ["i-ketchup", "Kétchup", "g", 1000, 3, []],
   // Bocadillos y sándwiches
-  ["i-pan-bocadillo", "Pan de bocadillo", "ud", 20, 12, ["Gluten"]],
-  ["i-pan-molde", "Pan de molde (rebanada)", "ud", 40, 4, ["Gluten"]],
+  ["i-pan-bocadillo", "Pan", "ud", 20, 12, ["Gluten"]],
+  ["i-pan-molde", "Pan de molde", "ud", 40, 4, ["Gluten"]],
   ["i-lomo", "Lomo de cerdo", "g", 2000, 18, []],
   ["i-panceta", "Panceta", "g", 2000, 17, []],
   ["i-jamon-serrano", "Jamón serrano", "g", 1000, 16, []],
@@ -34,7 +32,7 @@ export const INSUMOS_INICIALES = [
   ["i-gulas", "Gulas", "g", 1000, 14, ["Pescado", "Huevo", "Gluten"]],
   ["i-alioli", "Alioli", "g", 1000, 5, ["Huevo"]],
   // Raciones
-  ["i-oreja", "Oreja de cerdo cocida", "g", 2000, 18, []],
+  ["i-oreja", "Oreja de cerdo", "g", 2000, 18, []],
   ["i-chopitos", "Chopitos", "g", 2000, 22, ["Moluscos", "Gluten"]],
   ["i-calamares", "Calamares a la romana", "g", 2000, 18, ["Moluscos", "Gluten", "Huevo"]],
   ["i-croquetas", "Croquetas", "ud", 60, 14.4, ["Gluten", "Lácteos", "Huevo"]],
@@ -45,7 +43,7 @@ export const INSUMOS_INICIALES = [
   ["i-fingers", "Fingers de pollo", "g", 2000, 16, ["Gluten", "Huevo"]],
   ["i-atun", "Atún en lata", "g", 1000, 14, ["Pescado"]],
   ["i-aceitunas", "Aceitunas", "g", 1000, 4.5, []],
-  ["i-carne-moruna", "Carne adobada para pinchos morunos", "g", 2000, 16, []],
+  ["i-carne-moruna", "Carne de pinchos morunos", "g", 2000, 16, []],
   ["i-aceite", "Aceite de oliva", "ml", 5000, 28, []],
   // Tapas
   ["i-empanadillas", "Empanadillas de atún", "ud", 48, 14.4, ["Gluten", "Pescado", "Huevo"]],
@@ -55,26 +53,27 @@ export const INSUMOS_INICIALES = [
   ["i-chorizo", "Chorizo", "g", 1000, 9, []],
 ];
 
+// Comidas
 // [id, nombre, tipo, categoría, precio de venta (€), [[ingrediente, cantidad por unidad vendida], ...]]
 export const PRODUCTOS_INICIALES = [
   // Raciones
-  ["p-oreja", "Oreja", "comida", "Raciones", 7, [["i-oreja", 200], ["i-aceite", 10]]],
+  ["p-oreja", "Oreja a la plancha", "comida", "Raciones", 7, [["i-oreja", 200], ["i-aceite", 10]]],
   ["p-chopitos", "Chopitos", "comida", "Raciones", 9, [["i-chopitos", 200], ["i-aceite", 40]]],
-  ["p-calamares", "Calamares", "comida", "Raciones", 9, [["i-calamares", 200], ["i-aceite", 40]]],
+  ["p-calamares", "Calamares a la romana", "comida", "Raciones", 9, [["i-calamares", 200], ["i-aceite", 40]]],
   ["p-croquetas", "Croquetas", "comida", "Raciones", 7, [["i-croquetas", 8], ["i-aceite", 30]]],
   ["p-patatas-bravas", "Patatas bravas", "comida", "Raciones", 5, [["i-patatas", 300], ["i-salsa-brava", 60], ["i-aceite", 40]]],
-  ["p-huevos-rotos", "Huevos rotos", "comida", "Raciones", 8, [["i-huevo", 3], ["i-patatas", 300], ["i-jamon-serrano", 50], ["i-aceite", 50]]],
-  ["p-sepia", "Sepia", "comida", "Raciones", 11, [["i-sepia", 250], ["i-aceite", 20], ["i-alioli", 30]]],
+  ["p-huevos-rotos", "Huevos rotos con jamón", "comida", "Raciones", 8, [["i-huevo", 3], ["i-patatas", 300], ["i-jamon-serrano", 50], ["i-aceite", 50]]],
+  ["p-sepia", "Sepia a la plancha", "comida", "Raciones", 11, [["i-sepia", 250], ["i-aceite", 20], ["i-alioli", 30]]],
   ["p-alitas", "Alitas", "comida", "Raciones", 7.5, [["i-alitas", 400], ["i-aceite", 40]]],
-  ["p-fingers", "Fingers", "comida", "Raciones", 8, [["i-fingers", 250], ["i-aceite", 30], ["i-mayonesa", 30]]],
+  ["p-fingers", "Fingers de pollo", "comida", "Raciones", 8, [["i-fingers", 250], ["i-aceite", 30], ["i-mayonesa", 30]]],
   ["p-ensalada-mixta", "Ensalada mixta", "comida", "Raciones", 6.5, [["i-lechuga", 150], ["i-tomate", 150], ["i-cebolla", 30], ["i-atun", 60], ["i-huevo", 1], ["i-aceitunas", 30], ["i-aceite", 15]]],
   ["p-pinchos-morunos", "Pinchos morunos", "comida", "Raciones", 8, [["i-carne-moruna", 250]]],
   // Bocadillos y sándwiches
-  ["p-bocata-lomo", "Bocadillo de lomo", "comida", "Bocadillos y sándwiches", 4.5, [["i-pan-bocadillo", 1], ["i-lomo", 120], ["i-queso-lonchas", 1], ["i-aceite", 5]]],
-  ["p-bocata-bacon", "Bocadillo de bacon", "comida", "Bocadillos y sándwiches", 4, [["i-pan-bocadillo", 1], ["i-bacon", 80], ["i-queso-lonchas", 1], ["i-aceite", 5]]],
+  ["p-bocata-lomo", "Bocadillo de lomo con queso", "comida", "Bocadillos y sándwiches", 4.5, [["i-pan-bocadillo", 1], ["i-lomo", 120], ["i-queso-lonchas", 1], ["i-aceite", 5]]],
+  ["p-bocata-bacon", "Bocadillo de bacon con queso", "comida", "Bocadillos y sándwiches", 4, [["i-pan-bocadillo", 1], ["i-bacon", 80], ["i-queso-lonchas", 1], ["i-aceite", 5]]],
   ["p-bocata-pechuga", "Bocadillo de pechuga de pollo", "comida", "Bocadillos y sándwiches", 4.5, [["i-pan-bocadillo", 1], ["i-pechuga", 120], ["i-lechuga", 20], ["i-tomate", 30], ["i-mayonesa", 15], ["i-aceite", 5]]],
   ["p-bocata-panceta", "Bocadillo de panceta", "comida", "Bocadillos y sándwiches", 4.5, [["i-pan-bocadillo", 1], ["i-panceta", 120], ["i-aceite", 5]]],
-  ["p-bocata-jamon", "Bocadillo de jamón", "comida", "Bocadillos y sándwiches", 4.5, [["i-pan-bocadillo", 1], ["i-jamon-serrano", 60], ["i-tomate", 40], ["i-aceite", 10]]],
+  ["p-bocata-jamon", "Bocadillo de jamón con tomate", "comida", "Bocadillos y sándwiches", 4.5, [["i-pan-bocadillo", 1], ["i-jamon-serrano", 60], ["i-tomate", 40], ["i-aceite", 10]]],
   ["p-sandwich-vegetal", "Sándwich vegetal", "comida", "Bocadillos y sándwiches", 3.5, [["i-pan-molde", 2], ["i-lechuga", 30], ["i-tomate", 40], ["i-esparragos", 40], ["i-huevo", 1], ["i-mayonesa", 20]]],
   ["p-sandwich-mixto", "Sándwich mixto", "comida", "Bocadillos y sándwiches", 3, [["i-pan-molde", 2], ["i-jamon-cocido", 40], ["i-queso-lonchas", 2]]],
   ["p-sandwich-mixto-huevo", "Sándwich mixto con huevo", "comida", "Bocadillos y sándwiches", 3.5, [["i-pan-molde", 2], ["i-jamon-cocido", 40], ["i-queso-lonchas", 2], ["i-huevo", 1]]],
@@ -99,8 +98,7 @@ export const PRODUCTOS_INICIALES = [
   ["p-t-boquerones", "Boquerones en vinagre", "tapa", "Tapas frías", 0, [["i-boquerones", 60]]],
 ];
 
-/* ---------- Bebidas iniciales ---------- */
-// Bebidas que se venden tal cual se compran (1 unidad del paquete por venta).
+// Bebidas
 // [id, nombre, categoría, precio de venta (€), unidades por paquete, precio del paquete (€), alérgenos]
 const SENCILLAS = [
   ["b-botellin-estrella", "Botellín Estrella Galicia", "Cervezas y vinos", 1.8, 24, 10.88, ["Gluten", "Sulfitos"]],
@@ -128,8 +126,7 @@ const SENCILLAS = [
   ["b-zumo-uva", "Zumo de uva 200 ml", "Zumos", 1.5, 24, 13.13, []],
 ];
 
-// Alcohol, café y leche: se compran por botella / paquete y cada venta gasta una cantidad (ml, g…).
-// OJO: precios de paquete, cantidades y precios de venta de este bloque son ESTIMACIONES: ajústalos en Almacén y en Bebidas.
+// Alcohol, café y leche
 // [id, nombre, unidad en la que se gasta, unidades por paquete, precio del paquete (€), alérgenos]
 const OTROS_INSUMOS = [
   ["b-ron", "Ron", "ml", 700, 14.5, []],
@@ -173,7 +170,6 @@ const OTROS_PRODUCTOS = [
   ["p-b-infusion", "Infusión", "Cafés y leche", 1.3, [["b-infusion", 1]]],
 ];
 
-// Mismo formato que INSUMOS_INICIALES / PRODUCTOS_INICIALES (los ids de cada bebida sencilla coinciden en artículo y producto).
 export const BEBIDAS_INSUMOS_INICIALES = [
   ...SENCILLAS.map(([id, nombre, , , uds, pack, alerg]) => [id, nombre, "ud", uds, pack, alerg]),
   ...OTROS_INSUMOS,
