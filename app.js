@@ -480,7 +480,7 @@ function cartaAutomatica() {
   });
   if (n || insumos.length) b.commit().catch((e) => { cartaCargada = false; console.warn("No se ha podido cargar la carta por defecto", e); });
 }
-// Tapas manuales: solo nombre y categoría (frías o calientes). No llevan precio de venta ni ingredientes.
+// Tapas manuales: se crean con nombre y categoría (frías o calientes) y luego se les añaden ingredientes, cantidades y precios.
 function nuevaTapa() {
   formulario("Añadir tapa", campo("nombre", "Nombre de la tapa", "", 'maxlength="60"') + selectorCategoria("Tapas calientes", "", "tapa"), (v) => {
     const nombre = v.nombre.trim();
@@ -501,6 +501,13 @@ const recetaEditada = (p) => (p.receta || []).map((r) => ({ insumoId: r.insumoId
 // Beneficio del producto final (no de cada ingrediente suelto): precio de venta menos lo que cuestan sus ingredientes por plato.
 function resultadoProd(p) {
   if (tipoDe(p) === "bebida") return resultadoBebida(p);
+  if (tipoDe(p) === "tapa") {
+    const receta = recetaEditada(p);
+    if (receta.some((r) => !Number.isFinite(r.cant))) return '<small class="bad">Revisa los números</small>';
+    const sinCoste = receta.some((r) => r.cant > 0 && !S.insumos.find((i) => i.id === r.insumoId)?.coste) ? '<small class="warn">Algún ingrediente no tiene precio de paquete: cuenta como 0 €.</small>' : "";
+    const al = alergenosProd(receta);
+    return `<div class="row"><span>Coste por tapa</span><b>${eur(costeProd({ receta }))}</b></div>${sinCoste}<small>Alérgenos (automático): ${al.length ? esc(al.join(", ")) : "ninguno"}</small>`;
+  }
   const venta = num(valorVenta(p)), receta = recetaEditada(p);
   if (!Number.isFinite(venta) || receta.some((r) => !Number.isFinite(r.cant))) return '<small class="bad">Revisa los números</small>';
   const coste = costeProd({ receta }) / 100, gana = venta - coste, clase = gana > 0 ? "good" : "bad";
@@ -525,7 +532,11 @@ function resultadoBebida(p) {
 }
 function tarjetaProd(p, tipo) {
   const lin = (p.receta || []).map((r) => ({ r, i: S.insumos.find((x) => x.id === r.insumoId) })).filter((x) => x.i);
-  // Tapas: no llevan precio de venta ni se editan; solo se ve lo que cuestan.
+  // Tapas: sin precio de venta. Se editan ingredientes, cantidades por tapa y precio del paquete; el coste sale de ahí.
+  if (tipo === "tapa") {
+    const filas = lin.map(({ r, i }) => `<div class="row ing"><span>${esc(i.nombre)}<small>Paquete: ${+packDe(i).uds.toFixed(2)} ${esc(i.unidad)} · ${eur(packDe(i).precio)}</small></span><input data-ing="${esc(r.insumoId)}" value="${esc(valorCant(p, r))}" ${decimal} aria-label="Cantidad de ${esc(i.nombre)} en ${esc(p.nombre)}"><small class="u">${esc(i.unidad)}</small><button type="button" data-a="insumo" data-id="${esc(i.id)}">Precio</button><button type="button" class="d" data-a="quitaring" data-id="${esc(p.id)}" data-ing="${esc(i.id)}" aria-label="Quitar ${esc(i.nombre)}">✕</button></div>`).join("");
+    return `<form class="card edprod" data-id="${esc(p.id)}"><b>${esc(p.nombre)}</b><div class="res">${resultadoProd(p)}</div>${lin.length ? `<details data-id="edi-${esc(p.id)}" open><summary>Ingredientes por tapa (cantidad que lleva)</summary>${filas}</details>` : "<small>Sin ingredientes: el coste es 0 €.</small>"}<p><button type="button" data-a="nuevoing" data-id="${esc(p.id)}">+ Añadir ingrediente</button></p><p class="row"><button class="p">Guardar</button><button type="button" data-a="renombrar" data-id="${esc(p.id)}">Cambiar nombre</button><button type="button" class="d" data-a="borrarprod" data-id="${esc(p.id)}">Eliminar</button></p></form>`;
+  }
   if (tipo === "tapa") return `<div class="card"><b>${esc(p.nombre)}</b><small>Coste por tapa: ${eur(costeProd(p))} · sin precio de venta</small><p class="row"><button type="button" data-a="renombrar" data-id="${esc(p.id)}">Cambiar nombre</button><button type="button" class="d" data-a="borrarprod" data-id="${esc(p.id)}">Eliminar</button></p></div>`;
   // Bebidas: sin ingredientes. Cantidad de producto solo si no es "1 unidad" (ml de ron, g de café…).
   if (tipo === "bebida") {
@@ -541,11 +552,58 @@ function vCarta(tipo) {
   const nueva = tipo === "tapa" ? '<p><button class="p" data-a="nuevatapa">+ Añadir tapa</button></p>' : "";
   return `<h2>${titulo}</h2>${nueva}` + (chipsCat(lista, tipo) + porCategorias(lista, (p) => tarjetaProd(p, tipo), tipo) || "<p>Todavía no hay nada.</p>");
 }
+// Tapas: añade un ingrediente (uno del almacén o uno nuevo con su paquete y precio) con la cantidad que lleva cada tapa.
+function nuevoIngTapa(p) {
+  if (!p) return;
+  const libres = S.insumos.filter((i) => !(i.retirado && !enUso(i.id)) && !(p.receta || []).some((r) => r.insumoId === i.id)).sort((x, y) => x.nombre.localeCompare(y.nombre));
+  const inp = (n, l, extra = "") => `<label>${l}<input name="${n}" ${extra}></label>`;
+  formulario(`${p.nombre}: añadir ingrediente`,
+    `<label>Usar uno que ya está en el almacén<select name="existente"><option value="">— Ingrediente nuevo —</option>${libres.map((i) => `<option value="${esc(i.id)}">${esc(i.nombre)} (${esc(i.unidad)})</option>`).join("")}</select></label>`
+    + inp("nombre", "Nombre del ingrediente nuevo", 'maxlength="60"')
+    + `<label>Se gasta en<select name="unidad"><option>g</option><option>ml</option><option>ud</option></select></label>`
+    + inp("packUds", "Cantidad que trae el paquete", decimal) + inp("packPrecio", "Precio del paquete (€)", decimal)
+    + inp("cant", "Cantidad que lleva cada tapa", decimal), (v) => {
+    const cant = num(v.cant);
+    if (!(cant > 0)) { toast("Pon la cantidad que lleva cada tapa"); return false; }
+    const b = writeBatch(db); let insumos = S.insumos, id = v.existente;
+    if (!id) {
+      const nombre = v.nombre.trim(), uds = num(v.packUds), precio = Math.round(num(v.packPrecio) * 100);
+      if (!(nombre && uds > 0 && precio >= 0 && String(v.packPrecio).trim())) { toast("Pon nombre, cantidad y precio del paquete"); return false; }
+      const ref = nuevo("insumos"); id = ref.id;
+      const d = { nombre, unidad: v.unidad, packUds: uds, packPrecio: precio, alergenos: adivinar(nombre), tipo: "comida", coste: precio / uds, stock: uds, minimo: +(uds * 0.2).toFixed(2) };
+      b.set(ref, d); insumos = [...S.insumos, { id, ...d }];
+    }
+    const receta = [...(p.receta || []), { insumoId: id, cant }];
+    b.update(doc(db, "productos", p.id), { receta, alergenos: alergenosProd(receta, insumos), ingredientes: nombresIng(receta, insumos) });
+    guardar(b.commit()); toast("Ingrediente añadido");
+  });
+}
+function quitarIngTapa(p, insumoId) {
+  const i = S.insumos.find((x) => x.id === insumoId);
+  if (!p || !i) return;
+  const solo = !enUso(insumoId, p.id);
+  if (!confirm(`¿Quitar "${i.nombre}" de ${p.nombre}?${solo ? "\n\nNo lo usa ningún otro producto: también desaparece del almacén." : ""}`)) return;
+  const receta = (p.receta || []).filter((r) => r.insumoId !== insumoId), b = writeBatch(db);
+  b.update(doc(db, "productos", p.id), { receta, alergenos: alergenosProd(receta), ingredientes: nombresIng(receta) });
+  if (solo) {
+    b.delete(doc(db, "insumos", insumoId));
+    const c = compraDe(insumoId);
+    if (c) { b.delete(doc(db, "compras", c.id)); if (c.gastoId) b.delete(doc(db, "movimientos", c.gastoId)); }
+  }
+  delete ed[p.id]?.c?.[insumoId];
+  guardar(b.commit()); toast("Ingrediente quitado");
+}
+
 function guardarProd(id) {
   const p = S.productos.find((x) => x.id === id);
   if (!p) return;
   const tipo = tipoDe(p);
-  if (tipo === "tapa") return;
+  if (tipo === "tapa") {
+    const rt = recetaEditada(p);
+    if (rt.some((r) => !Number.isFinite(r.cant) || r.cant < 0)) return toast("Revisa los números");
+    guardar(setDoc(doc(db, "productos", id), { precio: 0, receta: rt, alergenos: alergenosProd(rt), ingredientes: nombresIng(rt) }, { merge: true }));
+    delete ed[id]; document.activeElement?.blur(); pintar(); return toast("Guardado");
+  }
   const receta = recetaEditada(p), precio = cent(valorVenta(p));
   if (!(Number.isFinite(precio) && precio >= 0 && String(valorVenta(p)).trim() !== "") || receta.some((r) => !Number.isFinite(r.cant) || r.cant < 0)) return toast("Revisa los números");
   if (!receta.some((r) => r.cant > 0)) return toast("Tiene que llevar algo de producto");
@@ -869,6 +927,8 @@ $("#main").onclick = (e) => {
       guardar(b.commit());
     },
     nuevatapa: nuevaTapa,
+    nuevoing: () => nuevoIngTapa(por(S.productos)),
+    quitaring: () => quitarIngTapa(por(S.productos), b.dataset.ing),
     irid: () => document.getElementById(n)?.scrollIntoView({ behavior: "smooth", block: "start" }),
     ir: () => ir(b.dataset.v),
     irtipo: () => document.getElementById(`tipo-${n}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
